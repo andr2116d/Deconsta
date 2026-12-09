@@ -84,6 +84,14 @@ class Settings(BaseSettings):
     limite_gestion_pagos: int = Field(default=120, ge=1)
     ventana_gestion_pagos_segundos: int = Field(default=3600, ge=1)
 
+    @field_validator("ocr_hilos", mode="before")
+    @classmethod
+    def vacio_es_none(cls, valor: object) -> object:
+        # OCR_HILOS= (vacío, como en .env.example) significa «sin fijar», no un entero inválido.
+        if isinstance(valor, str) and not valor.strip():
+            return None
+        return valor
+
     @field_validator("clave_cifrado_datos", "clave_huella_datos", "clave_cifrado_archivos")
     @classmethod
     def validar_clave(cls, valor: SecretStr) -> SecretStr:

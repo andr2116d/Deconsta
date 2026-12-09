@@ -37,3 +37,9 @@ variable "anthropic_api_key" {
   default     = ""
   sensitive   = true
 }
+
+variable "dominio" {
+  description = "Subdominio de la aplicación. Su zona se crea en Route 53 y se delega con registros NS en el DNS del dominio padre. Vacío: <ip>.sslip.io."
+  type        = string
+  default     = "deconsta.andr2116d.online"
+}
