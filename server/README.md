@@ -581,7 +581,7 @@ completa. Las reglas viven en `acceso/dominio/cuenta.py`:
 
 ```mermaid
 flowchart LR
-    U((Navegador)) -- HTTPS --> EIP[IP elástica<br>nombre sslip.io]
+    U((Navegador)) -- HTTPS --> R53[Route 53<br>deconsta.andr2116d.online] --> EIP[IP elástica]
     subgraph EC2 [EC2 · Docker Compose]
         Caddy[client · Caddy<br>Let's Encrypt] --> API[server]
         API --> PG[(postgres)] & RD[(redis)]
@@ -596,7 +596,10 @@ flowchart LR
 - **Instancia:** CPU dedicada para el OCR (`c7i.2xlarge` por defecto), disco cifrado, IMDSv2 obligatorio y swap de respaldo. Los núcleos se reparten entre los procesos de los dos workers (`OCR_HILOS`).
 - **Secretos:** Terraform genera las tres claves de cifrado y la contraseña de Postgres; la aplicación usa un usuario IAM limitado a su bucket. Todo queda en el estado de Terraform, que nunca va al repositorio.
 - **Código:** se sube como `git archive` a un bucket de despliegue y la instancia lo construye al arrancar.
-- **HTTPS sin comprar dominio:** `sslip.io` resuelve a la IP elástica y Caddy obtiene el certificado.
+- **Dominio:** `var.dominio` (por defecto `deconsta.andr2116d.online`) tiene su propia zona en Route 53,
+  con un registro A a la IP elástica y un CAA que solo permite Let's Encrypt. El dominio padre la
+  delega con los cuatro NS de `terraform output servidores_dns`; cuando resuelve, Caddy obtiene el
+  certificado. Con `dominio=""`, se usa `<ip>.sslip.io` sin comprar dominio.
 
 ```sh
 git archive --format=tar.gz -o infra/aws/codigo.tar.gz HEAD   # desde la raíz del repositorio
@@ -604,6 +607,7 @@ cd infra/aws
 terraform init
 terraform apply -var="codigo=codigo.tar.gz" -var="anthropic_api_key=..."   # o TF_VAR_*
 terraform output url
+terraform output servidores_dns   # NS que se registran en el DNS del dominio padre
 ```
 
 > [!WARNING]
