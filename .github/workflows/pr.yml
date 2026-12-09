@@ -381,7 +381,10 @@ jobs:
           if [ -f app/main.py ]; then
             # Claves desechables, como en tests/conftest.py: el server no arranca sin ellas.
             clave() { python -c "import base64,os;print(base64.b64encode(os.urandom(32)).decode())"; }
-            export CLAVE_CIFRADO_DATOS=$(clave) CLAVE_HUELLA_DATOS=$(clave) CLAVE_CIFRADO_ARCHIVOS=$(clave)
+            CLAVE_CIFRADO_DATOS=$(clave)
+            CLAVE_HUELLA_DATOS=$(clave)
+            CLAVE_CIFRADO_ARCHIVOS=$(clave)
+            export CLAVE_CIFRADO_DATOS CLAVE_HUELLA_DATOS CLAVE_CIFRADO_ARCHIVOS
             uv run uvicorn app.main:app --port 8000 &
             for _ in $(seq 1 20); do curl -sf http://localhost:8000/health && exit 0; sleep 1; done
             echo "El server no respondió en /health"
