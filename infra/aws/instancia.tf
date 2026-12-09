@@ -59,9 +59,9 @@ resource "aws_iam_instance_profile" "instancia" {
 }
 
 locals {
-  # Un nombre público sin comprar dominio: sslip.io resuelve a la IP elástica y Caddy obtiene el
-  # certificado de Let's Encrypt para él.
-  dominio = "${replace(aws_eip.web.public_ip, ".", "-")}.sslip.io"
+  # El subdominio de var.dominio o, sin él, un nombre de sslip.io que resuelve a la IP elástica.
+  # Caddy obtiene el certificado de Let's Encrypt para cualquiera de los dos.
+  dominio = var.dominio != "" ? var.dominio : "${replace(aws_eip.web.public_ip, ".", "-")}.sslip.io"
 
   entorno = templatefile("${path.module}/plantillas/env.tftpl", {
     dominio            = local.dominio
