@@ -1,0 +1,180 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory, createRouter } from 'vue-router'
+
+import { respuesta } from '@/features/acceso/__tests__/respuestas'
+
+import { mesCorto, solesCortos, topeRedondo } from '../formato'
+import ReporteMesView from '../views/ReporteMesView.vue'
+import ReportesView from '../views/ReportesView.vue'
+
+const mes = (m: string, total = '0.00', pagado = '0.00', vencido = '0.00', cuotas = 0) => ({
+  mes: m,
+  total,
+  pagado,
+  por_pagar: (Number(total) - Number(pagado)).toFixed(2),
+  vencido,
+  cuotas,
+  cuotas_pagadas: Number(pagado) ? 1 : 0,
+})
+
+const SERIE = {
+  hoy: '2026-12-09',
+  meses: [
+    ...Array.from({ length: 10 }, (_, i) => mes(`2026-${String(i + 1).padStart(2, '0')}`)),
+    mes('2026-11', '300.00', '200.00', '100.00', 2),
+    mes('2026-12', '232.40', '182.40', '0.00', 2),
+  ],
+}
+
+const REPORTE = {
+  hoy: '2026-12-09',
+  resumen: mes('2026-12', '232.40', '182.40', '0.00', 2),
+  cuotas: [
+    {
+      deuda_id: 'luz',
+      concepto: 'Luz de la casa',
+      categoria: 'Luz',
+      cuota: 1,
+      cuotas: 1,
+      importe: '182.40',
+      vence_el: '2026-12-05',
+      estado: 'pagada',
+      pagado_el: '2026-12-04',
+      pagado_por: 'Lucía Vega',
+    },
+    {
+      deuda_id: 'agua',
+      concepto: 'Agua de la casa',
+      categoria: null,
+      cuota: 2,
+      cuotas: 6,
+      importe: '50.00',
+      vence_el: '2026-12-20',
+      estado: 'pendiente',
+      pagado_el: null,
+      pagado_por: null,
+    },
+  ],
+}
+
+function simularApi(rutas: Record<string, () => Response>) {
+  const mock = vi.fn<typeof fetch>((entrada) => {
+    const ruta = new URL(String(entrada), 'http://localhost').pathname.replace('/api/v1', '')
+    const respuestaRuta = rutas[ruta]
+    return Promise.resolve(respuestaRuta ? respuestaRuta() : respuesta(404, {}))
+  })
+  vi.stubGlobal('fetch', mock)
+  return mock
+}
+
+async function montar(inicio: string) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/reportes', name: 'reportes', component: ReportesView },
+      { path: '/reportes/:mes', name: 'reporte-mes', component: ReporteMesView },
+      { path: '/pagos', name: 'pagos-por-completar', component: { template: '<p />' } },
+      { path: '/ingresar', name: 'inicio-sesion', component: { template: '<p />' } },
+    ],
+  })
+  await router.push(inicio)
+  const vista = mount(
+    { template: '<RouterView />' },
+    { global: { plugins: [router] }, attachTo: document.body },
+  )
+  await flushPromises()
+  return { vista, router }
+}
+
+describe('formato de los reportes', () => {
+  it('redondea el eje y abrevia las cifras', () => {
+    expect(topeRedondo(0)).toBe(100)
+    expect(topeRedondo(232.4)).toBe(250)
+    expect(topeRedondo(1800)).toBe(2000)
+    expect(topeRedondo(7400)).toBe(10000)
+    expect(solesCortos(2500)).toBe('S/ 2.5 mil')
+    expect(solesCortos(250)).toBe('S/ 250')
+    expect(mesCorto('2026-12')).toBe('dic')
+  })
+})
+
+describe('ReportesView', () => {
+  beforeEach(() => setActivePinia(createPinia()))
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    document.body.innerHTML = ''
+  })
+
+  it('grafica los doce meses y cada barra lleva al detalle de su mes', async () => {
+    simularApi({ '/reportes/mensual': () => respuesta(200, SERIE) })
+    const { vista, router } = await montar('/reportes')
+
+    const barras = vista.findAll('ol[aria-label="Meses"] a')
+    expect(barras).toHaveLength(12)
+    expect(barras[10]?.attributes('aria-label')?.replace(/\s/g, ' ')).toBe(
+      'Noviembre de 2026: S/ 300.00 en 2 cuotas, S/ 200.00 pagado y S/ 100.00 por pagar, ' +
+        'de los que S/ 100.00 están vencidos.',
+    )
+    expect(vista.text()).toContain('Total del año')
+    expect(vista.text().replace(/\s/g, ' ')).toContain('S/ 532.40')
+
+    await barras[11]?.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/reportes/2026-12')
+  })
+
+  it('si falla la carga ofrece volver a intentar', async () => {
+    simularApi({ '/reportes/mensual': () => respuesta(500, {}) })
+    const { vista } = await montar('/reportes')
+    expect(vista.text()).toContain('No pudimos cargar tus reportes')
+  })
+})
+
+describe('ReporteMesView', () => {
+  beforeEach(() => setActivePinia(createPinia()))
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    document.body.innerHTML = ''
+  })
+
+  it('lista las cuotas del mes con su estado y descarga el PDF', async () => {
+    const api = simularApi({
+      '/reportes/mensual/2026-12': () => respuesta(200, REPORTE),
+      '/reportes/mensual/2026-12/pdf': () =>
+        // Texto y no un Blob: en Node 22, Response no acepta el Blob de jsdom.
+        new Response('%PDF-1.4', { headers: { 'Content-Type': 'application/pdf' } }),
+    })
+    const crear = vi.fn(() => 'blob:pdf')
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: crear, revokeObjectURL: vi.fn() }))
+    const clics = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const { vista } = await montar('/reportes/2026-12')
+
+    expect(vista.get('h1').text()).toBe('Diciembre de 2026')
+    const filas = vista.findAll('tbody tr').map((f) => f.text())
+    expect(filas[0]).toContain('Luz de la casa')
+    expect(filas[0]).toContain('Pagada')
+    expect(filas[0]).toContain('Pagó Lucía Vega')
+    expect(filas[1]).toContain('cuota 2 de 6')
+    expect(filas[1]).toContain('Pendiente')
+    expect(vista.get('[role="progressbar"]').attributes('aria-valuenow')).toBe('78')
+    // Diciembre es el mes en curso: no hay un mes siguiente que revisar.
+    expect(vista.find('a[aria-label="Ver Enero de 2027"]').exists()).toBe(false)
+
+    const boton = vista.findAll('button').find((b) => b.text().includes('Descargar PDF'))
+    await boton?.trigger('click')
+    await flushPromises()
+    expect(api).toHaveBeenCalledWith('/api/v1/reportes/mensual/2026-12/pdf', expect.anything())
+    expect(crear).toHaveBeenCalled()
+    expect(clics).toHaveBeenCalled()
+    clics.mockRestore()
+  })
+
+  it('un mes mal escrito no pide nada y lo explica', async () => {
+    const api = simularApi({})
+    const { vista } = await montar('/reportes/diciembre')
+    expect(api).not.toHaveBeenCalled()
+    expect(vista.text()).toContain('Ese mes no tiene reporte')
+  })
+})

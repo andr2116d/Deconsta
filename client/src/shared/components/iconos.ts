@@ -23,6 +23,9 @@ export const trazos = {
   destello: 'm12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5Z',
   lapiz: 'M4 20h4L19 9l-4-4L4 16ZM13.5 6.5l4 4',
   archivo: 'M3 4h18v4H3ZM5 8v12h14V8M10 12h4',
+  grafico: 'M4 4v16h16M8 16v-5M12 16V8M16 16v-3M20 16V6',
+  descarga: 'M12 4v11m-5-5 5 5 5-5M5 20h14',
+  izquierda: 'm14 6-6 6 6 6',
   // Categorías de gasto.
   agua: 'M12 3s-6 6.6-6 11a6 6 0 0 0 12 0c0-4.4-6-11-6-11Z',
   luz: 'M13 2 4 14h7l-1 8 9-12h-7Z',
