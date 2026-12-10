@@ -64,18 +64,22 @@ describe('PagosPorCompletarView', () => {
       registro_bloqueado: false,
       cuotas: [
         cuota('Luz', '2026-10-10', 11),
+        cuota('Gas', '2026-10-21', null),
         cuota('Agua', '2026-10-23', null),
-        cuota('Internet', '2026-11-15', null),
+        cuota('Internet', '2026-10-31', null),
       ],
     })
     const vista = await montar()
 
+    // Solo llega lo atrasado y lo que vence hasta fin de mes.
     const grupos = vista.findAll('section section h2').map((h) => h.text())
     expect(grupos).toEqual([
       expect.stringContaining('Vencidas · 1'),
+      expect.stringContaining('Vencen hoy · 1'),
       expect.stringContaining('Vencen esta semana · 1'),
-      expect.stringContaining('Más adelante · 1'),
+      expect.stringContaining('Resto del mes · 1'),
     ])
+    expect(vista.get('h1').text()).toBe('Lo que falta pagar este mes.')
     expect(vista.text()).toContain('Venció hace 11 días')
     expect(vista.text()).toContain('Agente o agencia, Billetera digital')
     const enlace = vista.get('a[aria-label="Registrar el pago de Luz"]')
