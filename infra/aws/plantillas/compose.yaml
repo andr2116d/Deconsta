@@ -67,6 +67,19 @@ services:
     depends_on:
       server: { condition: service_started }
 
+  # Avisos de las cuotas que vencen hoy (cola avisos) y Celery beat, que los programa. Liviano:
+  # no carga el OCR. Una sola réplica: beat no debe correr dos veces.
+  avisos:
+    image: deconsta-server
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      MIGRAR_AL_INICIAR: "false"
+      HOME: /home/app
+    command: celery -A app.workers.celery_app:celery_app worker -B -s /tmp/celerybeat-schedule -n avisos@%h -Q avisos --pool=solo --loglevel=INFO
+    depends_on:
+      server: { condition: service_started }
+
   client:
     build:
       context: ./app
