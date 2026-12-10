@@ -13,3 +13,8 @@ class ErrorNotificaciones(Exception):
 class NotificacionNoEncontrada(ErrorNotificaciones):
     codigo = "NOTIFICACION_NO_ENCONTRADA"
     mensaje = "No encontramos esa notificación entre las tuyas."
+
+
+class SuscripcionInvalida(ErrorNotificaciones):
+    codigo = "DATOS_INVALIDOS"
+    mensaje = "Este navegador no entregó una suscripción válida para los avisos."

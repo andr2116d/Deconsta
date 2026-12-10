@@ -6,7 +6,8 @@ la clave del evento impide repetirla. El aviso en tiempo real solo anuncia que h
 """
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
 from enum import StrEnum
 from uuid import UUID, uuid4
 
@@ -19,6 +20,8 @@ class TipoNotificacion(StrEnum):
     PAGO_POR_VERIFICAR = "PAGO_POR_VERIFICAR"
     REGISTRO_PAGOS_BLOQUEADO = "REGISTRO_PAGOS_BLOQUEADO"
     MORA_POR_APROBAR = "MORA_POR_APROBAR"
+    # Para el gerente y sus asistentes.
+    CUOTA_VENCE_HOY = "CUOTA_VENCE_HOY"
     # Para la asistente.
     DEUDA_AUTORIZADA = "DEUDA_AUTORIZADA"
     DEUDA_RECHAZADA = "DEUDA_RECHAZADA"
@@ -65,3 +68,26 @@ def nueva_notificacion(
     return Notificacion(
         uuid4(), destinatario_id, tipo, clave_evento, titulo, cuerpo, ahora, deuda_id, cuenta_id
     )
+
+
+@dataclass(frozen=True)
+class Suscripcion:
+    """Un navegador que la cuenta autorizó para recibir avisos en el dispositivo (Web Push)."""
+
+    usuario_id: UUID
+    endpoint: str
+    p256dh: str
+    auth: str
+
+
+@dataclass(frozen=True)
+class VenceHoy:
+    """Una cuota de una deuda registrada que vence hoy y aún no tiene un pago vigente."""
+
+    gerente_id: UUID
+    deuda_id: UUID
+    concepto: str
+    cuota: int
+    cuotas: int
+    importe: Decimal
+    vence_el: date
