@@ -44,6 +44,7 @@ src/
     pagos/           por pagar, vouchers, verificación, moras y pedidos de pago
     calendario/      vencimientos por día, mes y próximos 14 días
     historial/       filtros, auditoría por deuda y exportación CSV
+    reportes/        gráfico de los últimos 12 meses, detalle de cada mes y su PDF
     notificaciones/  avisos guardados, flujo SSE y campana
     equipo/          alta, bloqueo, restablecimiento y eliminación de asistentes
     reglas/          límite en soles, titulares autorizados y su prueba
@@ -80,9 +81,9 @@ como clases (`bg-ciruela`, `text-tinta`, `border-borde`).
 
 ## Espacio y pestañas
 
-| Gerencia                                                                                 | Asistencia                                                    |
-| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| Resumen · Por autorizar · Por verificar · Por pagar · Calendario · Historial · Mi equipo | Mi jornada · Pagos por completar · Mis registros · Calendario |
+| Gerencia                                                                                            | Asistencia                                                    |
+| --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Resumen · Por autorizar · Por verificar · Por pagar · Calendario · Historial · Reportes · Mi equipo | Mi jornada · Pagos por completar · Mis registros · Calendario |
 
 **Registrar deuda** es una acción de la cabecera y los datos de la cuenta viven en la tarjeta que se
 abre desde el avatar. `features/espacio/secciones.ts` es la única fuente de las secciones de cada
@@ -129,7 +130,8 @@ los diez criterios con su resultado. Rechazar, anular y devolver piden un motivo
 <summary><b>Pagos, moras y pedidos</b></summary>
 <br>
 
-«Pagos por completar» separa lo vencido de lo que viene. Registrar un pago sube uno o varios
+«Pagos por completar» muestra lo que vence hasta fin de mes y lo atrasado, separado en vencidas,
+vencen hoy, esta semana y resto del mes. Registrar un pago sube uno o varios
 vouchers (un agente puede cobrar por partes), espera su análisis y, si la lectura falla, permite
 escribir los datos a mano (`VoucherAMano`), con la confianza limitada. Una cuota vencida que se pagó
 con más se declara como mora con su prueba. El gerente puede **pedir** a una asistente que pague una
@@ -157,6 +159,23 @@ Al entrar al espacio se abre un `EventSource` a `/api/v1/notificaciones/flujo`. 
 recarga la lista, la campana muestra cuántos faltan leer y un aviso en pantalla lo anuncia sin
 quitar el foco. Las pantallas que dependen de los avisos (Por autorizar, Por verificar, el Resumen)
 se refrescan solas.
+
+**En el dispositivo.** `public/sw.js` muestra los avisos Web Push del servidor (las cuotas que vencen
+hoy) aunque Deconsta esté cerrado, y al tocarlos abre la pantalla donde se atienden.
+`AvisosDispositivo` invita a activarlos en el Resumen y los controla en Avisos: una ventana explica
+para qué sirven antes de que el navegador pida el permiso. En iPhone y iPad funcionan con Deconsta
+agregado a la pantalla de inicio.
+
+</details>
+
+<details>
+<summary><b>Reportes</b></summary>
+<br>
+
+Solo para la gerencia. Un gráfico de barras apiladas con el total de cada mes del último año (lo
+pagado, lo que aún está a tiempo y lo vencido); cada barra muestra sus cifras al pasar el cursor o
+enfocarla y lleva a `/reportes/AAAA-MM`, el segundo nivel: las cifras del mes, el avance, cada cuota
+con su estado y quién la pagó, la navegación entre meses y la descarga del reporte en PDF.
 
 </details>
 
