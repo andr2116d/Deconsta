@@ -1,13 +1,21 @@
 """Adaptadores de Postgres para las notificaciones (SQLAlchemy Core sobre psycopg)."""
 
-from datetime import datetime
+from datetime import date, datetime
 from types import TracebackType
 from typing import Any, Self
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import Connection, Engine, Row, text
 
-from app.notificaciones.dominio.modelos import Notificacion, TipoNotificacion
+from app.notificaciones.dominio.modelos import (
+    Notificacion,
+    Suscripcion,
+    TipoNotificacion,
+    VenceHoy,
+)
+
+# Como PAGO_VIGENTE de las deudas (que importa este módulo): el pago que cuenta para su cuota.
+PAGO_VIGENTE = "pago.estado IN ('por_verificar', 'confirmado')"
 
 COLUMNAS = """
     id, destinatario_id, tipo, clave_evento, titulo, cuerpo, creada_en, deuda_id, cuenta_id,
@@ -105,6 +113,8 @@ class UnidadNotificacionesSql:
         self._conexion = self._motor.connect()
         self._transaccion = self._conexion.begin()
         self.notificaciones = RepositorioNotificacionesSql(self._conexion)
+        self.suscripciones = RepositorioSuscripcionesSql(self._conexion)
+        self.vencimientos = RepositorioVencimientosSql(self._conexion)
         return self
 
     def __exit__(
@@ -120,3 +130,87 @@ class UnidadNotificacionesSql:
                 self._transaccion.rollback()
         finally:
             self._conexion.close()
+
+
+class RepositorioSuscripcionesSql:
+    def __init__(self, conexion: Connection) -> None:
+        self._conexion = conexion
+
+    def guardar(self, suscripcion: Suscripcion) -> None:
+        self._conexion.execute(
+            text(
+                "INSERT INTO suscripcion_push (id, usuario_id, endpoint, p256dh, auth)"
+                " VALUES (:id, :usuario_id, :endpoint, :p256dh, :auth)"
+                " ON CONFLICT (endpoint) DO UPDATE SET usuario_id = excluded.usuario_id,"
+                " p256dh = excluded.p256dh, auth = excluded.auth, creada_en = now()"
+            ),
+            {
+                "id": uuid4(),
+                "usuario_id": suscripcion.usuario_id,
+                "endpoint": suscripcion.endpoint,
+                "p256dh": suscripcion.p256dh,
+                "auth": suscripcion.auth,
+            },
+        )
+
+    def quitar(self, usuario_id: UUID, endpoint: str) -> bool:
+        resultado = self._conexion.execute(
+            text(
+                "DELETE FROM suscripcion_push WHERE usuario_id = :usuario_id"
+                " AND endpoint = :endpoint"
+            ),
+            {"usuario_id": usuario_id, "endpoint": endpoint},
+        )
+        return bool(resultado.rowcount)
+
+    def quitar_endpoint(self, endpoint: str) -> None:
+        self._conexion.execute(
+            text("DELETE FROM suscripcion_push WHERE endpoint = :endpoint"),
+            {"endpoint": endpoint},
+        )
+
+    def de(self, usuario_id: UUID) -> list[Suscripcion]:
+        filas = self._conexion.execute(
+            text(
+                "SELECT usuario_id, endpoint, p256dh, auth FROM suscripcion_push"
+                " WHERE usuario_id = :usuario_id ORDER BY creada_en"
+            ),
+            {"usuario_id": usuario_id},
+        ).all()
+        return [Suscripcion(f.usuario_id, f.endpoint, f.p256dh, f.auth) for f in filas]
+
+
+class RepositorioVencimientosSql:
+    def __init__(self, conexion: Connection) -> None:
+        self._conexion = conexion
+
+    def vencen(self, dia: date) -> list[VenceHoy]:
+        filas = self._conexion.execute(
+            text(
+                "SELECT d.gerente_id, c.deuda_id, d.concepto, c.numero AS cuota,"
+                " (SELECT count(*) FROM cuota_deuda t WHERE t.deuda_id = d.id) AS cuotas,"
+                " c.importe, c.vence_el"
+                " FROM cuota_deuda c JOIN deuda d ON d.id = c.deuda_id"
+                " WHERE d.estado = 'registrada' AND c.vence_el = :dia"
+                " AND NOT EXISTS (SELECT 1 FROM pago WHERE pago.deuda_id = c.deuda_id"
+                f" AND pago.cuota = c.numero AND {PAGO_VIGENTE})"
+                " ORDER BY d.gerente_id, d.concepto, c.numero"
+            ),
+            {"dia": dia},
+        ).all()
+        return [
+            VenceHoy(f.gerente_id, f.deuda_id, f.concepto, f.cuota, f.cuotas, f.importe, f.vence_el)
+            for f in filas
+        ]
+
+    def destinatarios(self, gerente_id: UUID) -> list[UUID]:
+        filas = self._conexion.execute(
+            text(
+                # El gerente siempre; sus asistentes, salvo las eliminadas o las que él bloqueó.
+                "SELECT id FROM usuario WHERE id = :gerente_id OR (gerente_id = :gerente_id"
+                " AND eliminada_en IS NULL AND causa_bloqueo IS DISTINCT FROM 'gerente')"
+                " ORDER BY rol DESC, creado_en"
+            ),
+            {"gerente_id": gerente_id},
+        ).all()
+        return [f.id for f in filas]

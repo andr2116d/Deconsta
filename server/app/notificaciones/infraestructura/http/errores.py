@@ -2,9 +2,16 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from app.core.errores import respuesta_error
-from app.notificaciones.dominio.errores import ErrorNotificaciones, NotificacionNoEncontrada
+from app.notificaciones.dominio.errores import (
+    ErrorNotificaciones,
+    NotificacionNoEncontrada,
+    SuscripcionInvalida,
+)
 
-ESTADOS_HTTP: dict[type[ErrorNotificaciones], int] = {NotificacionNoEncontrada: 404}
+ESTADOS_HTTP: dict[type[ErrorNotificaciones], int] = {
+    NotificacionNoEncontrada: 404,
+    SuscripcionInvalida: 422,
+}
 
 
 async def manejar_error_notificaciones(_: Request, exc: Exception) -> JSONResponse:

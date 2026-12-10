@@ -1,8 +1,9 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from app.core.esquemas import Entrada
 from app.notificaciones.aplicacion.notificaciones import Bandeja
 from app.notificaciones.dominio.modelos import Notificacion, TipoNotificacion
 
@@ -45,3 +46,24 @@ class BandejaSalida(BaseModel):
 
 class MarcadasSalida(BaseModel):
     marcadas: int
+
+
+class ClavePushSalida(BaseModel):
+    # None: los avisos en el dispositivo no están configurados en este servidor.
+    clave_publica: str | None
+
+
+class ClavesSuscripcionEntrada(Entrada):
+    p256dh: str = Field(max_length=200)
+    auth: str = Field(max_length=100)
+
+
+class SuscripcionEntrada(Entrada):
+    """Lo que entrega `PushSubscription.toJSON()` en el navegador."""
+
+    endpoint: str = Field(max_length=1000)
+    keys: ClavesSuscripcionEntrada
+
+
+class BajaSuscripcionEntrada(Entrada):
+    endpoint: str = Field(max_length=1000)
