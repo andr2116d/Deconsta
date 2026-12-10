@@ -25,6 +25,7 @@ from app.historial.infraestructura.http.errores import registrar_manejadores_his
 from app.notificaciones.infraestructura.http.errores import registrar_manejadores_notificaciones
 from app.pagos.infraestructura.http.errores import registrar_manejadores_pagos
 from app.reglas.infraestructura.http.errores import registrar_manejadores_reglas
+from app.reportes.infraestructura.http.errores import registrar_manejadores_reportes
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +56,7 @@ def crear_app(config: Settings = settings, contenedor: Contenedor | None = None)
     registrar_manejadores_acceso(app)
     registrar_manejadores_categorias(app)
     registrar_manejadores_reglas(app)
+    registrar_manejadores_reportes(app)
     registrar_manejadores_documentos(app)
     registrar_manejadores_deudas(app)
     registrar_manejadores_pagos(app)
