@@ -113,6 +113,8 @@ from app.reglas.aplicacion.reglas import (
     QuitarTitular,
 )
 from app.reglas.infraestructura.persistencia import UnidadReglasSql
+from app.reportes.aplicacion.reportes import ConsultarReporteMes, ConsultarSerieMensual
+from app.reportes.infraestructura.persistencia import UnidadReportesSql
 
 
 def ahora_utc() -> datetime:
@@ -225,6 +227,8 @@ class Contenedor:
     consultar_historial: ConsultarHistorial
     exportar_historial: ExportarHistorial
     consultar_panel: ConsultarPanel
+    consultar_serie_mensual: ConsultarSerieMensual
+    consultar_reporte_mes: ConsultarReporteMes
 
     @classmethod
     def crear(
@@ -255,6 +259,9 @@ class Contenedor:
 
         def unidad() -> UnidadDeTrabajoSql:
             return UnidadDeTrabajoSql(motor, cifrador)
+
+        def reportes() -> UnidadReportesSql:
+            return UnidadReportesSql(motor, cifrador)
 
         equipo = (unidad, contrasenas, limitador, limites, reloj)
         categorias = (
@@ -409,6 +416,8 @@ class Contenedor:
             consultar_historial=ConsultarHistorial(*historial),
             exportar_historial=ExportarHistorial(*historial),
             consultar_panel=ConsultarPanel(lambda: UnidadPanelSql(motor, cifrador), reloj, zona),
+            consultar_serie_mensual=ConsultarSerieMensual(reportes, reloj, zona),
+            consultar_reporte_mes=ConsultarReporteMes(reportes, reloj, zona),
         )
 
     def cerrar(self) -> None:
