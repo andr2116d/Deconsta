@@ -10,6 +10,7 @@ from app.acceso.aplicacion.autenticar import SesionActiva
 from app.acceso.dominio.modelos import Rol
 from app.acceso.dominio.puertos import Reloj
 from app.categorias.aplicacion.categorias import espacio_de
+from app.core.fechas import fin_de_mes
 from app.panel.dominio.modelos import PanelAsistente, PanelGerente
 from app.panel.dominio.puertos import UnidadPanel
 
@@ -33,28 +34,29 @@ class ConsultarPanel:
 
     def ejecutar(self, sesion: SesionActiva) -> Panel:
         hoy = self._reloj().astimezone(self._zona).date()
+        # Como en «Por pagar»: lo del mes en curso y lo atrasado; lo de meses siguientes, no.
+        hasta = fin_de_mes(hoy)
         usuario = sesion.usuario
         gerente_id = espacio_de(sesion)
         with self._unidad() as uow:
             panel = uow.panel
             if usuario.rol is Rol.GERENTE:
-                por_pagar, cuotas, vencidas = panel.por_pagar(gerente_id, hoy)
+                por_pagar, cuotas, vencidas = panel.por_pagar(gerente_id, hoy, hasta)
                 pagado, pagos = panel.pagado_entre(gerente_id, hoy.replace(day=1), hoy)
                 pendientes = sorted(
                     panel.pendientes(gerente_id), key=lambda p: (p.vence_el, p.desde)
                 )
-                proximas = panel.proximas(gerente_id, PROXIMAS)
+                proximas = panel.proximas(gerente_id, PROXIMAS, hasta)
                 resumen = PanelGerente(
                     por_pagar, cuotas, vencidas, pagado, pagos, pendientes, proximas
                 )
                 ids = {p.por for p in pendientes} | {c.pedido_a for c in proximas if c.pedido_a}
                 jornada = None
             else:
-                _, cuotas, _ = panel.por_pagar(gerente_id, hoy)
+                _, cuotas, _ = panel.por_pagar(gerente_id, hoy, hasta)
                 pedidas = panel.pedidas_a(usuario.id)
-                siguiente = (
-                    pedidas[0] if pedidas else next(iter(panel.proximas(gerente_id, 1)), None)
-                )
+                proxima = panel.proximas(gerente_id, 1, hasta)
+                siguiente = pedidas[0] if pedidas else next(iter(proxima), None)
                 jornada = PanelAsistente(
                     cuotas,
                     panel.devueltas(gerente_id),

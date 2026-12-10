@@ -1,12 +1,14 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.fechas import fin_de_mes
 from tests.conftest import Equipo, consultar
 from tests.dobles import imagen
 from tests.test_categorias import sesion
@@ -14,7 +16,15 @@ from tests.test_contrasena_y_desbloqueo import base_de
 from tests.test_documentos import LEIDO, dobles, subir
 
 DEUDAS = "/api/v1/deudas"
-VENCE = (date.today() + timedelta(days=7)).isoformat()
+
+
+def hoy_lima() -> date:
+    """El día en la zona del espacio, como lo calcula el server: la CI corre en UTC."""
+    return datetime.now(ZoneInfo("America/Lima")).date()
+
+
+# Dentro del mes en curso: «Por pagar» y el panel muestran solo hasta fin de mes.
+VENCE = min(hoy_lima() + timedelta(days=7), fin_de_mes(hoy_lima())).isoformat()
 
 
 @pytest.fixture
@@ -93,7 +103,7 @@ def test_lo_que_registra_la_asistente_se_paga_y_se_notifica_al_gerente(
 def test_una_deuda_vencida_se_registra_en_varios_lugares_y_avisa_la_posible_mora(
     asistente: TestClient, gerente: TestClient
 ) -> None:
-    atrasada = date.today() - timedelta(days=30)
+    atrasada = hoy_lima() - timedelta(days=30)
     deuda = nueva(
         asistente,
         3,
@@ -264,7 +274,7 @@ def test_dos_registros_simultaneos_del_mismo_documento_crean_una_sola_deuda(
 def test_un_cronograma_registra_sus_cuotas_con_importes_distintos(
     asistente: TestClient, gerente: TestClient
 ) -> None:
-    inicio = date.today() + timedelta(days=10)
+    inicio = hoy_lima() + timedelta(days=10)
     cuotas = [
         {"vence_el": (inicio + timedelta(days=30 * i)).isoformat(), "importe": importe}
         for i, importe in enumerate(["350.00", "350.00", "362.75"])
@@ -328,7 +338,7 @@ def calendario(cliente: TestClient, desde: date, hasta: date) -> httpx.Response:
 def test_el_calendario_muestra_cada_cuota_en_su_dia_y_no_lo_que_ya_no_se_paga(
     cliente: TestClient, asistente: TestClient, gerente: TestClient
 ) -> None:
-    hoy = date.today()
+    hoy = hoy_lima()
     ayer, en_un_mes = hoy - timedelta(days=1), hoy + timedelta(days=30)
     cuotas = [
         {"vence_el": ayer.isoformat(), "importe": "350.00"},
@@ -383,7 +393,7 @@ def test_cada_cuenta_ve_en_el_calendario_solo_lo_que_le_corresponde(
     dobles(cliente).revisor.datos = replace(LEIDO, periodo="2026-10")
     nueva(gerente, 23, concepto="Del gerente")
     otro = sesion(cliente, equipo.otro_gerente)
-    desde, hasta = date.today(), date.today() + timedelta(days=30)
+    desde, hasta = hoy_lima(), hoy_lima() + timedelta(days=30)
 
     def conceptos(cuenta: TestClient) -> set[str]:
         return {v["concepto"] for v in calendario(cuenta, desde, hasta).json()["vencimientos"]}
@@ -397,7 +407,7 @@ def test_cada_cuenta_ve_en_el_calendario_solo_lo_que_le_corresponde(
 def test_el_calendario_exige_un_rango_valido_y_sesion(
     cliente: TestClient, gerente: TestClient
 ) -> None:
-    hoy = date.today()
+    hoy = hoy_lima()
     invertido = calendario(gerente, hoy, hoy - timedelta(days=1))
     assert (invertido.status_code, invertido.json()["code"]) == (422, "DATOS_INVALIDOS")
     assert set(invertido.json()["fields"]) == {"hasta"}

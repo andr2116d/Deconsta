@@ -9,8 +9,9 @@ from app.panel.dominio.modelos import CuotaProxima, Pendiente
 
 
 class RepositorioPanel(Protocol):
-    def por_pagar(self, gerente_id: UUID, hoy: date) -> tuple[Decimal, int, int]:
-        """Importe, cuotas y cuántas ya vencieron, de las deudas registradas sin pago vigente."""
+    def por_pagar(self, gerente_id: UUID, hoy: date, hasta: date) -> tuple[Decimal, int, int]:
+        """Importe, cuotas y cuántas ya vencieron, de las cuotas registradas sin pago vigente que
+        vencen hasta `hasta` (las de meses anteriores incluidas)."""
         ...
 
     def pagado_entre(self, gerente_id: UUID, desde: date, hasta: date) -> tuple[Decimal, int]:
@@ -19,8 +20,9 @@ class RepositorioPanel(Protocol):
 
     def pendientes(self, gerente_id: UUID) -> list[Pendiente]: ...
 
-    def proximas(self, gerente_id: UUID, limite: int) -> list[CuotaProxima]:
-        """Las cuotas por pagar que vencen antes, con su pedido pendiente si lo hay."""
+    def proximas(self, gerente_id: UUID, limite: int, hasta: date) -> list[CuotaProxima]:
+        """Las cuotas por pagar que vencen antes, hasta `hasta`, con su pedido pendiente si lo
+        hay."""
         ...
 
     def pedidas_a(self, asistente_id: UUID) -> list[CuotaProxima]:

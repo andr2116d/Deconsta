@@ -344,8 +344,9 @@ class Calendario:
 
 class ConsultarCalendario(_OperacionDeudas):
     def ejecutar(self, sesion: SesionActiva, desde: date, hasta: date) -> Calendario:
-        """Las cuotas que vencen entre dos fechas, en el pasado o en el futuro. Las ven el gerente
-        y todas sus asistentes. Las rechazadas y las anuladas no se muestran: ya no se pagan."""
+        """Las cuotas que vencen entre dos fechas, en el pasado o en el futuro, que faltan pagar.
+        Las ven el gerente y todas sus asistentes. Las rechazadas y las anuladas no se muestran:
+        ya no se pagan; las pagadas tampoco: solo constan en el reporte mensual."""
         if hasta < desde:
             raise DeudaInvalida(
                 campos={"hasta": "La fecha final no puede ser anterior a la inicial."}
@@ -361,7 +362,7 @@ class ConsultarCalendario(_OperacionDeudas):
                 Vencimiento(d, c, _nombre(uow, d.registrada_por, nombres))
                 for d in deudas
                 for c in d.cuotas
-                if desde <= c.vence_el <= hasta
+                if desde <= c.vence_el <= hasta and c.pago is None
             ]
         vencimientos.sort(key=lambda v: (v.cuota.vence_el, v.deuda.concepto.casefold()))
         return Calendario(self._hoy(), desde, hasta, vencimientos)

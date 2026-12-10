@@ -28,6 +28,7 @@ from app.acceso.dominio.errores import ServicioNoDisponible, SinPermiso
 from app.acceso.dominio.modelos import Accion, EventoAuditoria, Rol
 from app.acceso.dominio.puertos import LimitadorSolicitudes, Limite, Reloj
 from app.categorias.aplicacion.categorias import espacio_de
+from app.core.fechas import fin_de_mes
 from app.deudas.aplicacion.deudas import formatear_fecha
 from app.deudas.dominio.errores import DeudaNoEncontrada
 from app.deudas.dominio.modelos import Cuota, Deuda, EstadoDeuda, EstadoPago, LugarPago
@@ -694,9 +695,11 @@ def _nombre(uow: UnidadPagos, usuario_id: UUID, cache: dict[UUID, str]) -> str:
 
 class ListarPorPagar(_OperacionPagos):
     def ejecutar(self, sesion: SesionActiva) -> PorPagar:
-        """La próxima cuota sin pagar de cada deuda registrada del espacio, la más atrasada
-        primero."""
+        """La próxima cuota sin pagar de cada deuda registrada del espacio que vence hasta fin
+        del mes en curso, la más atrasada primero. Las de meses siguientes aparecen al llegar su
+        mes; las de meses anteriores siguen aquí mientras falten pagar."""
         hoy = self._hoy()
+        hasta = fin_de_mes(hoy)
         with self._unidad() as uow:
             gerente_id = espacio_de(sesion)
             deudas = uow.deudas.por_pagar(gerente_id)
@@ -706,7 +709,7 @@ class ListarPorPagar(_OperacionPagos):
             nombres: dict[UUID, str] = {}
             cuotas = []
             for d in deudas:
-                if not d.por_pagar:
+                if not d.por_pagar or d.por_pagar[0].vence_el > hasta:
                     continue
                 clave = (d.id, d.por_pagar[0].numero)
                 pedido = pedidos.get(clave)

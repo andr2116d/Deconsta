@@ -45,7 +45,9 @@ def test_el_historial_cuenta_quien_hizo_que_y_la_confianza_es_del_gerente(
     deuda = pagada(asistente, gerente, 1)
     gerente.post(f"{PAGOS}/{deuda['pago']['id']}/confirmacion")
 
-    [item] = gerente.get(HISTORIAL).json()["deudas"]
+    # Pagada del todo: sin un estado elegido no se muestra; lo pagado consta en el reporte.
+    assert gerente.get(HISTORIAL).json()["deudas"] == []
+    [item] = gerente.get(HISTORIAL, params={"estado": "confirmado"}).json()["deudas"]
 
     assert (item["id"], item["estado"], item["registrada_por"]) == (
         deuda["id"],
@@ -70,7 +72,7 @@ def test_el_historial_cuenta_quien_hizo_que_y_la_confianza_es_del_gerente(
         ("PAGO_CONFIRMADO", "Valentina Ramos", 1),
     ]
     # Todo el espacio ve el historial; la confianza, solo el gerente.
-    [visto] = asistente.get(HISTORIAL).json()["deudas"]
+    [visto] = asistente.get(HISTORIAL, params={"estado": "confirmado"}).json()["deudas"]
     assert visto["pagos"][0]["confianza"] is None
 
 
@@ -92,9 +94,13 @@ def test_filtra_por_estado_texto_lugar_y_mis_registros(
     assert conceptos(gerente, q="%") == []
     assert conceptos(gerente, lugar_pago="ventanilla") == ["Internet fibra"]
     assert conceptos(gerente, registrada_por=str(equipo.asistente.id)) == [agua["concepto"]]
-    assert conceptos(gerente, pagado_por=str(equipo.asistente.id)) == ["Luz de la casa"]
-    # Mis registros: lo que la asistente registró o pagó.
-    assert conceptos(asistente, mios="true") == ["Agua de la oficina", "Luz de la casa"]
+    # La pagada solo aparece si se elige un estado de pago.
+    assert conceptos(gerente, pagado_por=str(equipo.asistente.id)) == []
+    assert conceptos(gerente, pagado_por=str(equipo.asistente.id), estado="por_verificar") == [
+        "Luz de la casa"
+    ]
+    # Mis registros: lo que la asistente registró o pagó y aún falta pagar.
+    assert conceptos(asistente, mios="true") == ["Agua de la oficina"]
     assert conceptos(gerente, estado="mora") == []
 
 
