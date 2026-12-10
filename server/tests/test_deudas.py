@@ -7,6 +7,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.fechas import fin_de_mes
 from tests.conftest import Equipo, consultar
 from tests.dobles import imagen
 from tests.test_categorias import sesion
@@ -14,7 +15,8 @@ from tests.test_contrasena_y_desbloqueo import base_de
 from tests.test_documentos import LEIDO, dobles, subir
 
 DEUDAS = "/api/v1/deudas"
-VENCE = (date.today() + timedelta(days=7)).isoformat()
+# Dentro del mes en curso: «Por pagar» y el panel muestran solo hasta fin de mes.
+VENCE = min(date.today() + timedelta(days=7), fin_de_mes(date.today())).isoformat()
 
 
 @pytest.fixture

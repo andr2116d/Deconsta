@@ -11,6 +11,7 @@ from sqlalchemy import Connection, Engine, bindparam, text
 
 from app.acceso.infraestructura.cifrado import CifradorDatos
 from app.deudas.dominio.modelos import EstadoDeuda, EstadoPago, LugarPago
+from app.deudas.infraestructura.persistencia import PAGO_VIGENTE
 from app.documentos.dominio.modelos import TipoDocumento
 from app.documentos.infraestructura.persistencia import RepositorioCuentasSql
 from app.historial.dominio.modelos import (
@@ -42,6 +43,14 @@ ACCIONES = (
     "MORA_RECHAZADA",
     "PAGO_PEDIDO",
     "PEDIDO_RETIRADO",
+)
+
+
+# La deuda no está registrada o le queda alguna cuota sin un pago vigente.
+SIN_PAGAR_DEL_TODO = (
+    "(d.estado <> 'registrada' OR EXISTS (SELECT 1 FROM cuota_deuda c WHERE c.deuda_id = d.id"
+    " AND NOT EXISTS (SELECT 1 FROM pago WHERE pago.deuda_id = c.deuda_id"
+    f" AND pago.cuota = c.numero AND {PAGO_VIGENTE})))"
 )
 
 
@@ -88,6 +97,10 @@ class RepositorioHistorialSql:
             parametros["estado"] = estado.value
         elif estado is EstadoFiltro.MORA:
             condiciones.append("EXISTS (SELECT 1 FROM mora m WHERE m.deuda_id = d.id)")
+        else:
+            # Sin un estado elegido, una deuda registrada con todas sus cuotas pagadas no se
+            # muestra: lo pagado consta en el reporte mensual.
+            condiciones.append(SIN_PAGAR_DEL_TODO)
         if filtros.categoria_id:
             condiciones.append("d.categoria_id = :categoria_id")
             parametros["categoria_id"] = filtros.categoria_id
