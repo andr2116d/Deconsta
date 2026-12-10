@@ -69,6 +69,11 @@ from app.documentos.infraestructura.cola_celery import ColaCelery
 from app.documentos.infraestructura.componentes import Componentes
 from app.historial.aplicacion.historial import ConsultarHistorial, ExportarHistorial
 from app.historial.infraestructura.persistencia import UnidadHistorialSql
+from app.notificaciones.aplicacion.dispositivo import (
+    ConsultarClavePush,
+    QuitarDispositivo,
+    SuscribirDispositivo,
+)
 from app.notificaciones.aplicacion.notificaciones import (
     ListarNotificaciones,
     MarcarLeida,
@@ -77,6 +82,7 @@ from app.notificaciones.aplicacion.notificaciones import (
 from app.notificaciones.dominio.puertos import SuscriptorAvisos
 from app.notificaciones.infraestructura.avisos_redis import SuscriptorRedis
 from app.notificaciones.infraestructura.persistencia import UnidadNotificacionesSql
+from app.notificaciones.infraestructura.push import EnviadorWebPush
 from app.pagos.aplicacion.pagos import (
     AprobarMora,
     CompletarComprobante,
@@ -119,6 +125,11 @@ from app.reportes.infraestructura.persistencia import UnidadReportesSql
 
 def ahora_utc() -> datetime:
     return datetime.now(UTC)
+
+
+def enviador_push(config: Settings) -> EnviadorWebPush:
+    clave = config.vapid_clave_privada
+    return EnviadorWebPush(clave.get_secret_value() if clave else None, config.vapid_contacto)
 
 
 def limites_de(config: Settings) -> LimitesAcceso:
@@ -204,6 +215,9 @@ class Contenedor:
     marcar_leida: MarcarLeida
     marcar_todas_leidas: MarcarTodasLeidas
     suscriptor_avisos: SuscriptorAvisos
+    consultar_clave_push: ConsultarClavePush
+    suscribir_dispositivo: SuscribirDispositivo
+    quitar_dispositivo: QuitarDispositivo
     listar_por_pagar: ListarPorPagar
     subir_comprobante: SubirComprobante
     consultar_comprobante: ConsultarComprobante
@@ -299,6 +313,7 @@ class Contenedor:
             zona,
         )
         notificaciones = (lambda: UnidadNotificacionesSql(motor), reloj)
+        dispositivo = (lambda: UnidadNotificacionesSql(motor), enviador_push(config))
         pagos = (
             lambda: UnidadPagosSql(motor, cifrador),
             reloj,
@@ -387,6 +402,9 @@ class Contenedor:
             marcar_leida=MarcarLeida(*notificaciones),
             marcar_todas_leidas=MarcarTodasLeidas(*notificaciones),
             suscriptor_avisos=SuscriptorRedis(config.redis_url),
+            consultar_clave_push=ConsultarClavePush(*dispositivo),
+            suscribir_dispositivo=SuscribirDispositivo(*dispositivo),
+            quitar_dispositivo=QuitarDispositivo(*dispositivo),
             listar_por_pagar=ListarPorPagar(*pagos),
             subir_comprobante=SubirComprobante(
                 *pagos,
