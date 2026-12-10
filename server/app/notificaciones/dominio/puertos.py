@@ -1,12 +1,13 @@
 """Puertos de las notificaciones."""
 
 from collections.abc import AsyncIterator, Callable
-from datetime import datetime
+from dataclasses import dataclass
+from datetime import date, datetime
 from types import TracebackType
 from typing import Protocol, Self
 from uuid import UUID
 
-from app.notificaciones.dominio.modelos import Notificacion
+from app.notificaciones.dominio.modelos import Notificacion, Suscripcion, VenceHoy
 
 
 class RepositorioNotificaciones(Protocol):
@@ -57,3 +58,75 @@ class UnidadNotificaciones(Protocol):
 
 
 FabricaUnidadNotificaciones = Callable[[], UnidadNotificaciones]
+
+
+class RepositorioSuscripciones(Protocol):
+    def guardar(self, suscripcion: Suscripcion) -> None:
+        """Agrega la suscripción o, si el navegador ya estaba suscrito, la pasa a esta cuenta con
+        sus claves nuevas."""
+        ...
+
+    def quitar(self, usuario_id: UUID, endpoint: str) -> bool:
+        """Solo una de la propia cuenta. False si no existía para ella."""
+        ...
+
+    def quitar_endpoint(self, endpoint: str) -> None:
+        """La que el servicio de avisos dio por vencida, sea de quien sea."""
+        ...
+
+    def de(self, usuario_id: UUID) -> list[Suscripcion]: ...
+
+
+class RepositorioVencimientos(Protocol):
+    def vencen(self, dia: date) -> list[VenceHoy]:
+        """Las cuotas sin pago vigente de las deudas registradas que vencen ese día, de todos
+        los espacios."""
+        ...
+
+    def destinatarios(self, gerente_id: UUID) -> list[UUID]:
+        """El gerente y sus asistentes vigentes: ni eliminadas ni bloqueadas."""
+        ...
+
+
+class UnidadAvisosDispositivo(Protocol):
+    @property
+    def notificaciones(self) -> RepositorioNotificaciones: ...
+
+    @property
+    def suscripciones(self) -> RepositorioSuscripciones: ...
+
+    @property
+    def vencimientos(self) -> RepositorioVencimientos: ...
+
+    def __enter__(self) -> Self: ...
+
+    def __exit__(
+        self,
+        tipo: type[BaseException] | None,
+        error: BaseException | None,
+        traza: TracebackType | None,
+    ) -> None: ...
+
+
+@dataclass(frozen=True)
+class MensajePush:
+    titulo: str
+    cuerpo: str
+    # A dónde lleva el aviso al tocarlo, dentro de la aplicación.
+    url: str
+    # Agrupa los avisos repetidos en el dispositivo: uno nuevo con la misma etiqueta reemplaza al
+    # anterior.
+    etiqueta: str
+
+
+class EnviadorPush(Protocol):
+    @property
+    def clave_publica(self) -> str | None:
+        """La clave pública VAPID (base64url) para suscribir navegadores; None si los avisos en el
+        dispositivo no están configurados."""
+        ...
+
+    def enviar(self, suscripcion: Suscripcion, mensaje: MensajePush) -> bool:
+        """Entrega el aviso. False si el servicio dijo que la suscripción ya no existe (el
+        navegador la revocó): hay que olvidarla. Un fallo pasajero se registra y devuelve True."""
+        ...

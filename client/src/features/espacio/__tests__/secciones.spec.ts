@@ -14,6 +14,7 @@ describe('secciones del espacio', () => {
       'Por pagar',
       'Calendario',
       'Historial',
+      'Reportes',
       'Mi equipo',
     ])
     expect(etiquetas('gerente', 'cuenta')).toContain('Límites y categorías')

@@ -4,6 +4,10 @@ una notificación de otra cuenta responde 404 NOTIFICACION_NO_ENCONTRADA.
 `GET /notificaciones/flujo` es un flujo de eventos (Server-Sent Events): envía `notificacion` con el
 id de cada nueva y un comentario de latido cada 20 segundos para que los proxys no corten la
 conexión. Cada minuto vuelve a comprobar la sesión: si se cerró o venció, termina el flujo.
+
+`/notificaciones/dispositivo`: avisos en el dispositivo (Web Push). `GET .../clave` entrega la clave
+pública VAPID (null si el servidor no los tiene configurados); `POST` guarda la suscripción del
+navegador y `POST .../baja` la quita. Una suscripción mal formada responde 422 DATOS_INVALIDOS.
 """
 
 import time
@@ -17,7 +21,13 @@ from fastapi.responses import StreamingResponse
 from app.acceso.dominio.errores import ErrorAcceso
 from app.acceso.infraestructura.http.dependencias import ContenedorDep, SesionHabilitadaDep
 from app.acceso.infraestructura.http.rutas import ERRORES
-from app.notificaciones.infraestructura.http.esquemas import BandejaSalida, MarcadasSalida
+from app.notificaciones.infraestructura.http.esquemas import (
+    BajaSuscripcionEntrada,
+    BandejaSalida,
+    ClavePushSalida,
+    MarcadasSalida,
+    SuscripcionEntrada,
+)
 
 router = APIRouter(prefix="/notificaciones", tags=["notificaciones"])
 
@@ -40,6 +50,30 @@ def marcar_todas(sesion: SesionHabilitadaDep, contenedor: ContenedorDep) -> Marc
 )
 def marcar(notificacion_id: UUID, sesion: SesionHabilitadaDep, contenedor: ContenedorDep) -> None:
     contenedor.marcar_leida.ejecutar(sesion, notificacion_id)
+
+
+@router.get("/dispositivo/clave", responses=ERRORES)
+def clave_dispositivo(_: SesionHabilitadaDep, contenedor: ContenedorDep) -> ClavePushSalida:
+    """La clave pública VAPID para suscribir este navegador a los avisos en el dispositivo."""
+    return ClavePushSalida(clave_publica=contenedor.consultar_clave_push.ejecutar())
+
+
+@router.post("/dispositivo", status_code=status.HTTP_204_NO_CONTENT, responses=ERRORES)
+def suscribir_dispositivo(
+    entrada: SuscripcionEntrada, sesion: SesionHabilitadaDep, contenedor: ContenedorDep
+) -> None:
+    """Guarda la suscripción de este navegador: desde ahora recibe los avisos de la cuenta,
+    como las cuotas que vencen hoy, aunque la aplicación esté cerrada."""
+    contenedor.suscribir_dispositivo.ejecutar(
+        sesion, entrada.endpoint, entrada.keys.p256dh, entrada.keys.auth
+    )
+
+
+@router.post("/dispositivo/baja", status_code=status.HTTP_204_NO_CONTENT, responses=ERRORES)
+def quitar_dispositivo(
+    entrada: BajaSuscripcionEntrada, sesion: SesionHabilitadaDep, contenedor: ContenedorDep
+) -> None:
+    contenedor.quitar_dispositivo.ejecutar(sesion, entrada.endpoint)
 
 
 @router.get("/flujo", responses=ERRORES)

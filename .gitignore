@@ -14,6 +14,8 @@ __pycache__/
 !.env.example
 
 uploads/
+# Estado local de Celery beat.
+.celerybeat-schedule*
 .DS_Store
 .idea/
 .vscode/*

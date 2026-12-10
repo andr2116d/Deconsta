@@ -33,17 +33,34 @@ const gerente = computed(() => sesion.usuario?.rol === 'gerente')
 const grupos = computed(() => {
   const datos = porPagar.value
   if (!datos) return []
-  const vencidas = datos.cuotas.filter((c) => c.vencida_hace !== null)
-  const pronto = datos.cuotas.filter(
-    (c) => c.vencida_hace === null && diasEntre(datos.hoy, c.vence_el) <= DIAS_SEMANA,
-  )
-  const despues = datos.cuotas.filter(
-    (c) => c.vencida_hace === null && diasEntre(datos.hoy, c.vence_el) > DIAS_SEMANA,
-  )
+  // El backend solo entrega lo atrasado y lo que vence hasta fin del mes en curso.
+  const dias = (c: (typeof datos.cuotas)[number]) => diasEntre(datos.hoy, c.vence_el)
+  const vigentes = datos.cuotas.filter((c) => c.vencida_hace === null)
   return [
-    { clave: 'vencidas', titulo: 'Vencidas', detalle: 'Págalas cuanto antes.', lista: vencidas },
-    { clave: 'pronto', titulo: 'Vencen esta semana', detalle: '', lista: pronto },
-    { clave: 'despues', titulo: 'Más adelante', detalle: '', lista: despues },
+    {
+      clave: 'vencidas',
+      titulo: 'Vencidas',
+      detalle: 'Págalas cuanto antes.',
+      lista: datos.cuotas.filter((c) => c.vencida_hace !== null),
+    },
+    {
+      clave: 'hoy',
+      titulo: 'Vencen hoy',
+      detalle: 'Aún estás a tiempo.',
+      lista: vigentes.filter((c) => dias(c) <= 0),
+    },
+    {
+      clave: 'pronto',
+      titulo: 'Vencen esta semana',
+      detalle: '',
+      lista: vigentes.filter((c) => dias(c) > 0 && dias(c) <= DIAS_SEMANA),
+    },
+    {
+      clave: 'despues',
+      titulo: 'Resto del mes',
+      detalle: '',
+      lista: vigentes.filter((c) => dias(c) > DIAS_SEMANA),
+    },
   ].filter((g) => g.lista.length)
 })
 const total = computed(() =>
@@ -90,16 +107,16 @@ watch(
           tabindex="-1"
           class="text-[26px] leading-tight font-extrabold tracking-[-0.03em] focus:outline-none sm:text-[32px]"
         >
-          Lo que falta pagar.
+          Lo que falta pagar este mes.
         </h1>
         <p class="mt-2 max-w-[62ch] text-[13px] text-secundario">
           <template v-if="gerente">
-            Págalo tú mismo o pide a una asistente que lo pague: le saldrá un aviso hasta que
-            registre el comprobante.
+            Lo que vence hasta fin de mes y lo atrasado. Págalo tú mismo o pide a una asistente que
+            lo pague: le saldrá un aviso hasta que registre el comprobante.
           </template>
           <template v-else>
-            Paga fuera de Deconsta (en un agente, por Yape, en la banca por internet) y deja aquí el
-            comprobante. Tu gerente lo verificará.
+            Lo que vence hasta fin de mes y lo atrasado. Paga fuera de Deconsta (en un agente, por
+            Yape, en la banca por internet) y deja aquí el comprobante. Tu gerente lo verificará.
           </template>
         </p>
       </div>
@@ -146,9 +163,9 @@ watch(
       >
         <BaseIcono nombre="check" class="size-6" />
       </span>
-      <p class="mt-5 text-[18px] font-extrabold">Nada por pagar.</p>
+      <p class="mt-5 text-[18px] font-extrabold">Nada por pagar este mes.</p>
       <p class="mt-2 max-w-[44ch] text-[13px] text-secundario">
-        Cuando se registre una deuda, su próxima cuota aparecerá aquí con su vencimiento.
+        Las cuotas de los meses siguientes aparecerán aquí cuando llegue su mes.
       </p>
     </div>
 
@@ -157,7 +174,13 @@ watch(
         <h2
           :id="`grupo-${grupo.clave}`"
           class="mb-2.5 text-[12px] font-bold"
-          :class="grupo.clave === 'vencidas' ? 'text-error' : 'text-secundario'"
+          :class="
+            grupo.clave === 'vencidas'
+              ? 'text-error'
+              : grupo.clave === 'hoy'
+                ? 'text-aviso'
+                : 'text-secundario'
+          "
         >
           {{ grupo.titulo }} · {{ grupo.lista.length }}
           <span v-if="grupo.detalle" class="font-normal">— {{ grupo.detalle }}</span>
