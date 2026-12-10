@@ -5,6 +5,7 @@ import { RouterLink, useRouter } from 'vue-router'
 import { useSesionStore } from '@/features/acceso/stores/sesion'
 import { partesDia } from '@/features/calendario/fechas'
 import { useCategoriasStore } from '@/features/categorias/stores/categorias'
+import AvisosDispositivo from '@/features/notificaciones/components/AvisosDispositivo.vue'
 import { useNotificacionesStore } from '@/features/notificaciones/stores/notificaciones'
 import { ErrorApi } from '@/shared/api/http'
 import BaseAviso from '@/shared/components/BaseAviso.vue'
@@ -97,6 +98,8 @@ watch(
         Registrar una deuda
       </RouterLink>
     </header>
+
+    <AvisosDispositivo modo="invitacion" class="mb-6" />
 
     <div v-if="fallo && !panel" class="flex flex-col items-start gap-3">
       <BaseAviso tono="error" titulo="No pudimos cargar tu inicio" class="w-full">

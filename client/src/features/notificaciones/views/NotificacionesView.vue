@@ -9,6 +9,7 @@ import BaseBoton from '@/shared/components/BaseBoton.vue'
 import BaseIcono from '@/shared/components/BaseIcono.vue'
 import type { NombreIcono } from '@/shared/components/iconos'
 
+import AvisosDispositivo from '../components/AvisosDispositivo.vue'
 import { useNotificacionesStore } from '../stores/notificaciones'
 import type { Notificacion } from '../types'
 
@@ -43,11 +44,18 @@ const ICONOS: Record<Notificacion['tipo'], NombreIcono> = {
   MORA_RECHAZADA: 'cerrar',
   PAGO_PEDIDO: 'reloj',
   PEDIDO_RETIRADO: 'cerrar',
+  CUOTA_VENCE_HOY: 'reloj',
 }
 
 /** El siguiente paso de cada aviso, según el rol. */
 function destino(n: Notificacion): { etiqueta: string; ruta: RouteLocationRaw } | null {
   const gerente = sesion.usuario?.rol === 'gerente'
+  if (n.tipo === 'CUOTA_VENCE_HOY' && n.deuda_id) {
+    return {
+      etiqueta: 'Registrar el pago',
+      ruta: { name: 'registrar-pago', query: { deuda: n.deuda_id } },
+    }
+  }
   if (gerente && n.tipo === 'PAGO_POR_VERIFICAR') {
     return { etiqueta: 'Verificar el pago', ruta: { name: 'por-verificar' } }
   }
@@ -150,6 +158,8 @@ onMounted(() => store.cargar().catch(tratar))
         Marcar todo como leído
       </BaseBoton>
     </header>
+
+    <AvisosDispositivo class="mb-6" />
 
     <BaseAviso v-if="fallo" tono="error" class="mb-6">{{ fallo }}</BaseAviso>
 

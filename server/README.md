@@ -311,7 +311,7 @@ http://localhost:8000/docs mientras corre la API (en producción Caddy no la exp
 </details>
 
 <details>
-<summary><b>Historial, panel y notificaciones</b> · 7 rutas</summary>
+<summary><b>Historial, panel, reportes y notificaciones</b> · 13 rutas</summary>
 
 | Ruta | Descripción |
 |---|---|
@@ -319,9 +319,15 @@ http://localhost:8000/docs mientras corre la API (en producción Caddy no la exp
 | `POST /notificaciones/lectura` | Marca todas como leídas |
 | `POST /notificaciones/{notificacion_id}/lectura` | Marca una como leída; `POST /notificaciones/lectura`, todas |
 | `GET /notificaciones/flujo` | Avisos en tiempo real (Server-Sent Events) |
+| `GET /notificaciones/dispositivo/clave` | Clave pública VAPID para suscribir el navegador (`null` sin configurar) |
+| `POST /notificaciones/dispositivo` | Guarda la suscripción Web Push de este navegador |
+| `POST /notificaciones/dispositivo/baja` | Deja de avisar a este navegador |
 | `GET /historial` | Deudas con sus cuotas, pagos, moras y auditoría, con filtros |
 | `GET /historial/exportacion` | El mismo historial en CSV |
 | `GET /panel` | Resumen de la gerencia o jornada de la asistencia |
+| `GET /reportes/mensual` | Gerente: lo pagado, lo que falta y lo vencido de los últimos 12 meses |
+| `GET /reportes/mensual/{mes}` | Gerente: las cuotas que vencen en el mes `AAAA-MM`, con su estado y quién pagó |
+| `GET /reportes/mensual/{mes}/pdf` | Gerente: el mismo reporte en PDF |
 
 </details>
 
@@ -542,6 +548,27 @@ Las reglas viven en `deudas/dominio`:
 Se guardan en la transacción del evento que las origina, con una clave de evento única por
 destinatario, y no llevan nombres ni documentos. Después de confirmar, se anuncian por pub/sub de
 Redis y `GET /notificaciones/flujo` las empuja a las sesiones abiertas; el cliente recarga la lista.
+
+**Lo que vence hoy, en el dispositivo.** Celery beat lanza cada media hora, de 7:00 a 21:30 en
+`TIMEZONE`, la tarea de la cola `avisos`: cada cuota sin pago vigente que vence ese día genera una
+notificación para el gerente y sus asistentes vigentes (no las eliminadas ni las que él bloqueó),
+con la clave `vence-hoy:{deuda}:{cuota}:{día}`, así nunca se repite. Además se envía por Web Push a
+cada navegador suscrito (`suscripcion_push`), firmada con VAPID (`VAPID_CLAVE_PRIVADA`, se genera con
+`pnpm vapid:claves`); si el servicio de avisos responde 404 o 410, la suscripción se olvida. Sin
+clave VAPID, los avisos llegan solo a la campana.
+
+</details>
+
+<details>
+<summary><b>Lo que se muestra y el reporte mensual</b></summary>
+
+«Por pagar», el Resumen y Mi jornada muestran por defecto lo que vence hasta fin del mes en curso
+más lo atrasado; lo de meses siguientes aparece al llegar su mes. El calendario no muestra las
+cuotas con un pago vigente y el historial, sin un estado elegido, oculta las deudas pagadas del todo.
+Lo pagado se ve en el reporte mensual: cada cuota cuenta en el mes en que vence y es «pagada»
+(confirmada), «por verificar», «pendiente» o «vencida». El PDF (reportlab, A4) usa Manrope y los
+tonos de la aplicación; las fuentes estáticas están en `reportes/infraestructura/fuentes/` con su
+licencia OFL.
 
 </details>
 
