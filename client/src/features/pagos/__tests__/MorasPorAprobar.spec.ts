@@ -60,7 +60,7 @@ function simularApi() {
   let decidida = false
   const mock = vi.fn<typeof fetch>((entrada, opciones) => {
     const ruta = new URL(String(entrada), 'http://localhost').pathname
-    if (ruta.endsWith('/contenido')) return Promise.resolve(new Response(new Blob(['png'])))
+    if (ruta.endsWith('/contenido')) return Promise.resolve(new Response('png'))
     if (opciones?.method === 'POST') {
       decidida = true
       return Promise.resolve(respuesta(200, { ...DETALLE, estado: 'aprobada' }))
