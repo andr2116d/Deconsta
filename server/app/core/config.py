@@ -48,6 +48,13 @@ class Settings(BaseSettings):
     # los núcleos entre ellos (núcleos / OCR_CONCURRENCIA); vacío, lo decide Paddle.
     ocr_hilos: int | None = Field(default=None, ge=1, le=64)
 
+    # Avisos en el dispositivo (Web Push): la clave privada VAPID P-256 en base64url (32 bytes).
+    # Vacía, quedan apagados y las notificaciones siguen llegando a la campana. Para generarla:
+    # uv run python -m app.notificaciones.infraestructura.push
+    vapid_clave_privada: SecretStr | None = None
+    # Contacto que se anuncia a los servicios de avisos de los navegadores: https:// o mailto:.
+    vapid_contacto: str = "https://github.com/andr2116d/Deconsta"
+
     sesion_duracion_minutos: int = Field(default=480, ge=5, le=1440)
     cookie_sesion_nombre: str = "deconsta_sesion"
     # Solo se envía por HTTPS. Únicamente puede desactivarse en desarrollo local sobre http.
