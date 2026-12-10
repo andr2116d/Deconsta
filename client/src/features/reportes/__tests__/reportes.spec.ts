@@ -143,7 +143,8 @@ describe('ReporteMesView', () => {
     const api = simularApi({
       '/reportes/mensual/2026-12': () => respuesta(200, REPORTE),
       '/reportes/mensual/2026-12/pdf': () =>
-        new Response(new Blob(['%PDF-1.4']), { headers: { 'Content-Type': 'application/pdf' } }),
+        // Texto y no un Blob: en Node 22, Response no acepta el Blob de jsdom.
+        new Response('%PDF-1.4', { headers: { 'Content-Type': 'application/pdf' } }),
     })
     const crear = vi.fn(() => 'blob:pdf')
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: crear, revokeObjectURL: vi.fn() }))
