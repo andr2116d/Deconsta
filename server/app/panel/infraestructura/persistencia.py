@@ -54,13 +54,14 @@ class RepositorioPanelSql:
     def __init__(self, conexion: Connection) -> None:
         self._conexion = conexion
 
-    def por_pagar(self, gerente_id: UUID, hoy: date) -> tuple[Decimal, int, int]:
+    def por_pagar(self, gerente_id: UUID, hoy: date, hasta: date) -> tuple[Decimal, int, int]:
         fila = self._conexion.execute(
             text(
                 "SELECT coalesce(sum(c.importe), 0) AS importe, count(*) AS cuotas,"
                 f" count(*) FILTER (WHERE c.vence_el < :hoy) AS vencidas {CUOTAS} WHERE {POR_PAGAR}"
+                " AND c.vence_el <= :hasta"
             ),
-            {"gerente_id": gerente_id, "hoy": hoy},
+            {"gerente_id": gerente_id, "hoy": hoy, "hasta": hasta},
         ).one()
         return fila.importe, fila.cuotas, fila.vencidas
 
@@ -114,13 +115,13 @@ class RepositorioPanelSql:
             for f in filas
         ]
 
-    def proximas(self, gerente_id: UUID, limite: int) -> list[CuotaProxima]:
+    def proximas(self, gerente_id: UUID, limite: int, hasta: date) -> list[CuotaProxima]:
         filas = self._conexion.execute(
             text(
                 f"SELECT {COLUMNAS_CUOTA} {CUOTAS} {PEDIDO} WHERE {POR_PAGAR}"
-                " ORDER BY c.vence_el, d.creado_en LIMIT :limite"
+                " AND c.vence_el <= :hasta ORDER BY c.vence_el, d.creado_en LIMIT :limite"
             ),
-            {"gerente_id": gerente_id, "limite": limite},
+            {"gerente_id": gerente_id, "limite": limite, "hasta": hasta},
         ).all()
         return [_cuota(f) for f in filas]
 
