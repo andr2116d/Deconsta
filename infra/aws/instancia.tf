@@ -18,6 +18,12 @@ resource "random_bytes" "clave_archivos" {
   length = 32
 }
 
+# Avisos en el dispositivo (Web Push): la clave VAPID P-256. La aplicación recibe su DER en base64.
+resource "tls_private_key" "vapid" {
+  algorithm   = "ECDSA"
+  ecdsa_curve = "P256"
+}
+
 resource "random_password" "postgres" {
   length  = 32
   special = false
@@ -64,11 +70,13 @@ locals {
   dominio = var.dominio != "" ? var.dominio : "${replace(aws_eip.web.public_ip, ".", "-")}.sslip.io"
 
   entorno = templatefile("${path.module}/plantillas/env.tftpl", {
-    dominio            = local.dominio
-    postgres           = random_password.postgres.result
-    clave_datos        = random_bytes.clave_datos.base64
-    clave_huella       = random_bytes.clave_huella.base64
-    clave_archivos     = random_bytes.clave_archivos.base64
+    dominio        = local.dominio
+    postgres       = random_password.postgres.result
+    clave_datos    = random_bytes.clave_datos.base64
+    clave_huella   = random_bytes.clave_huella.base64
+    clave_archivos = random_bytes.clave_archivos.base64
+    vapid = replace(replace(replace(trimspace(tls_private_key.vapid.private_key_pem_pkcs8),
+    "-----BEGIN PRIVATE KEY-----", ""), "-----END PRIVATE KEY-----", ""), "\n", "")
     region             = var.region
     bucket             = aws_s3_bucket.archivos.id
     s3_access_key      = aws_iam_access_key.aplicacion.id
