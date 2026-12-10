@@ -137,6 +137,28 @@ export const SECCIONES: readonly Seccion[] = [
     vista: () => import('@/features/historial/views/HistorialView.vue'),
   },
   {
+    nombre: 'reportes',
+    ruta: 'reportes',
+    etiqueta: 'Reportes',
+    descripcion:
+      'El total de tus deudas de cada mes del último año y, por mes, el detalle de sus cuotas en PDF.',
+    icono: 'grafico',
+    ubicacion: 'pestana',
+    roles: ['gerente'],
+    vista: () => import('@/features/reportes/views/ReportesView.vue'),
+  },
+  {
+    nombre: 'reporte-mes',
+    ruta: 'reportes/:mes',
+    etiqueta: 'Reporte del mes',
+    descripcion: 'Las cuotas que vencen en el mes, con su estado y quién las pagó.',
+    icono: 'grafico',
+    ubicacion: 'interna',
+    roles: ['gerente'],
+    vista: () => import('@/features/reportes/views/ReporteMesView.vue'),
+    padre: 'reportes',
+  },
+  {
     nombre: 'equipo',
     ruta: 'equipo',
     etiqueta: 'Mi equipo',
