@@ -3,6 +3,10 @@
  * Deconsta esté cerrado; aquí se pide el permiso y se guarda la suscripción en el servidor.
  *
  * En iPhone y iPad, el navegador solo los permite con Deconsta agregado a la pantalla de inicio.
+ *
+ * Un navegador tiene una sola suscripción y el servidor la guarda a nombre de una sola cuenta: al
+ * entrar pasa a la cuenta que entra y al cerrar sesión se quita, para que el dispositivo nunca
+ * muestre las deudas de una cuenta que ya no está en él.
  */
 
 import {
@@ -85,6 +89,38 @@ export async function activarAvisos(): Promise<EstadoAvisos> {
     }))
   await suscribirDispositivo(suscripcion.toJSON())
   return 'activo'
+}
+
+async function suscripcionActual(): Promise<PushSubscription | null> {
+  if (!soportaAvisos() || Notification.permission !== 'granted') return null
+  const trabajador = await navigator.serviceWorker.getRegistration()
+  return (await trabajador?.pushManager.getSubscription()) ?? null
+}
+
+/**
+ * Al entrar: si este navegador ya tiene los avisos activados, la suscripción pasa a la cuenta que
+ * acaba de entrar. Sin esto, seguiría a nombre de quien la activó antes en el mismo navegador.
+ */
+export async function sincronizarAvisos(): Promise<void> {
+  try {
+    const suscripcion = await suscripcionActual()
+    if (suscripcion) await suscribirDispositivo(suscripcion.toJSON())
+  } catch {
+    // Sin conexión: se vuelve a intentar en el siguiente ingreso.
+  }
+}
+
+/**
+ * Antes de cerrar sesión: el servidor deja de avisar a este navegador. El permiso y la suscripción
+ * del navegador se quedan, así la siguiente cuenta que entre la recibe sin volver a pedir permiso.
+ */
+export async function soltarAvisos(): Promise<void> {
+  try {
+    const suscripcion = await suscripcionActual()
+    if (suscripcion) await quitarDispositivo(suscripcion.endpoint)
+  } catch {
+    // Si no se pudo quitar, el siguiente ingreso la pasa a su cuenta.
+  }
 }
 
 export async function desactivarAvisos(): Promise<EstadoAvisos> {

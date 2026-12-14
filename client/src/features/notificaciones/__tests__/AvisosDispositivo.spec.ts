@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { respuesta } from '@/features/acceso/__tests__/respuestas'
 
 import AvisosDispositivo from '../components/AvisosDispositivo.vue'
+import { sincronizarAvisos, soltarAvisos } from '../dispositivo'
 
 const CLAVE =
   'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U'
@@ -131,5 +132,38 @@ describe('AvisosDispositivo', () => {
     const vista = await montar('ajuste')
     expect(vista.text()).toContain('El navegador los tiene bloqueados')
     expect(vista.findAll('button').some((b) => b.text() === 'Activar avisos')).toBe(false)
+  })
+
+  it('al entrar, la suscripción de este navegador pasa a la cuenta que entró', async () => {
+    simularNavegador('granted', true)
+    const api = vi.fn<typeof fetch>(() => Promise.resolve(respuesta(204)))
+    vi.stubGlobal('fetch', api)
+    await sincronizarAvisos()
+    expect(api).toHaveBeenCalledWith(
+      '/api/v1/notificaciones/dispositivo',
+      expect.objectContaining({ body: JSON.stringify(SUSCRIPCION) }),
+    )
+  })
+
+  it('al entrar, sin permiso o sin suscripción no se registra nada', async () => {
+    const api = vi.fn<typeof fetch>(() => Promise.resolve(respuesta(204)))
+    vi.stubGlobal('fetch', api)
+    simularNavegador('granted', false)
+    await sincronizarAvisos()
+    simularNavegador('default', true)
+    await sincronizarAvisos()
+    expect(api).not.toHaveBeenCalled()
+  })
+
+  it('al salir, el servidor deja de avisar y el navegador conserva su suscripción', async () => {
+    const { suscripcion } = simularNavegador('granted', true)
+    const api = vi.fn<typeof fetch>(() => Promise.resolve(respuesta(204)))
+    vi.stubGlobal('fetch', api)
+    await soltarAvisos()
+    expect(api).toHaveBeenCalledWith(
+      '/api/v1/notificaciones/dispositivo/baja',
+      expect.objectContaining({ body: JSON.stringify({ endpoint: SUSCRIPCION.endpoint }) }),
+    )
+    expect(suscripcion.unsubscribe).not.toHaveBeenCalled()
   })
 })
