@@ -7,10 +7,12 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 from pywebpush import WebPushException
 from requests import Response
 
 from app.contenedor import ahora_utc
+from app.core.config import Settings
 from app.core.database import crear_motor
 from app.notificaciones.aplicacion.dispositivo import AvisarVencimientosDeHoy
 from app.notificaciones.dominio.modelos import Suscripcion
@@ -185,3 +187,25 @@ def test_el_aviso_se_programa_en_su_cola_cada_media_hora() -> None:
     assert celery_app.conf.task_routes["notificaciones.*"] == {"queue": "avisos"}
     assert programa["schedule"].minute == {0, 30}
     assert programa["schedule"].hour == set(range(7, 22))
+
+
+@pytest.mark.parametrize(
+    ("contacto", "valido"),
+    [
+        ("https://deconsta.andr2116d.online", True),
+        ("mailto:avisos@ejemplo.pe", True),
+        # Con ruta, la firma VAPID falla al enviar y no sale ningún aviso: se rechaza al arrancar.
+        ("https://github.com/andr2116d/Deconsta", False),
+        ("avisos@ejemplo.pe", False),
+    ],
+)
+def test_el_contacto_vapid_debe_poder_firmarse(contacto: str, valido: bool) -> None:
+    if valido:
+        assert Settings(vapid_contacto=contacto).vapid_contacto == contacto
+        privada, _ = generar_claves()
+        enviador = EnviadorWebPush(privada, contacto)
+        assert enviador._vapid is not None
+        enviador._vapid.sign({"sub": contacto, "aud": "https://push.ejemplo.com"})
+    else:
+        with pytest.raises(ValidationError, match="mailto:correo o https://dominio"):
+            Settings(vapid_contacto=contacto)

@@ -23,6 +23,8 @@ os.environ["S3_ACCESS_KEY"] = "dev"
 os.environ["S3_SECRET_KEY"] = "devsecret"
 # Ninguna prueba llama a la API de Claude, aunque haya una clave en el entorno.
 os.environ["ANTHROPIC_API_KEY"] = ""
+# Sin la clave VAPID del .env local: las pruebas que la necesitan la pasan explícitamente.
+os.environ["VAPID_CLAVE_PRIVADA"] = ""
 REDIS_PRUEBAS = os.environ.get("TEST_REDIS_URL", "redis://localhost:6379/15")
 os.environ["REDIS_URL"] = REDIS_PRUEBAS
 
