@@ -2,6 +2,8 @@
 export const trazos = {
   avisos: 'M18 8a6 6 0 0 0-12 0c0 6-3 6-3 9h18c0-3-3-3-3-9M10 21h4',
   correo: 'M3 6h18v12H3ZM3 7l9 6 9-6',
+  buscar: 'm21 21-4.3-4.3M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13Z',
+  lista: 'M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01',
   calendario: 'M4 5h16v16H4ZM8 3v4M16 3v4M4 10h16',
   candado: 'M6 10h12v11H6ZM8 10V7a4 4 0 0 1 8 0v3',
   check: 'm5 12 4 4L19 6',
