@@ -22,6 +22,7 @@ class TipoNotificacion(StrEnum):
     MORA_POR_APROBAR = "MORA_POR_APROBAR"
     # Para el gerente y sus asistentes.
     CUOTA_VENCE_HOY = "CUOTA_VENCE_HOY"
+    CUOTA_VENCIDA = "CUOTA_VENCIDA"
     # Para la asistente.
     DEUDA_AUTORIZADA = "DEUDA_AUTORIZADA"
     DEUDA_RECHAZADA = "DEUDA_RECHAZADA"
@@ -81,8 +82,8 @@ class Suscripcion:
 
 
 @dataclass(frozen=True)
-class VenceHoy:
-    """Una cuota de una deuda registrada que vence hoy y aún no tiene un pago vigente."""
+class CuotaPendiente:
+    """Una cuota de una deuda registrada, que vence hoy o ya venció, sin un pago vigente."""
 
     gerente_id: UUID
     deuda_id: UUID

@@ -1,9 +1,13 @@
 import base64
 import binascii
+import re
 from typing import Literal, Self
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Lo que aceptan los servicios de avisos (y py_vapid) como «sub» de la firma VAPID (RFC 8292).
+CONTACTO_VAPID = re.compile(r"mailto:[^@\s]+@[\w.-]+|https://(localhost|[\w-]+\.[\w.-]+)", re.I)
 
 
 class Settings(BaseSettings):
@@ -52,8 +56,9 @@ class Settings(BaseSettings):
     # Vacía, quedan apagados y las notificaciones siguen llegando a la campana. Para generarla:
     # uv run python -m app.notificaciones.infraestructura.push
     vapid_clave_privada: SecretStr | None = None
-    # Contacto que se anuncia a los servicios de avisos de los navegadores: https:// o mailto:.
-    vapid_contacto: str = "https://github.com/andr2116d/Deconsta"
+    # Contacto que se anuncia a los servicios de avisos de los navegadores: mailto:correo o
+    # https://dominio, sin ruta; con otra forma, la firma VAPID falla y no sale ningún aviso.
+    vapid_contacto: str = "https://deconsta.andr2116d.online"
 
     sesion_duracion_minutos: int = Field(default=480, ge=5, le=1440)
     cookie_sesion_nombre: str = "deconsta_sesion"
@@ -108,6 +113,13 @@ class Settings(BaseSettings):
             raise ValueError("debe estar codificada en base64") from error
         if len(crudo) != 32:
             raise ValueError("debe tener 32 bytes")
+        return valor
+
+    @field_validator("vapid_contacto")
+    @classmethod
+    def validar_contacto_vapid(cls, valor: str) -> str:
+        if not CONTACTO_VAPID.fullmatch(valor):
+            raise ValueError("debe ser mailto:correo o https://dominio, sin ruta")
         return valor
 
     @model_validator(mode="after")

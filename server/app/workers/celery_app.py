@@ -23,11 +23,11 @@ celery_app.conf.update(
     result_expires=3600,
     # Los avisos van en su propia cola: un worker liviano los atiende sin esperar al OCR.
     task_routes={"notificaciones.*": {"queue": "avisos"}},
-    # Celery beat, en la zona de `timezone`: cada media hora de 7:00 a 21:30.
+    # Celery beat, en la zona de `timezone`: cada 10 minutos de 7:00 a 21:50.
     beat_schedule={
         "avisar-vencimientos-de-hoy": {
             "task": "notificaciones.avisar_vencimientos_de_hoy",
-            "schedule": crontab(minute="0,30", hour="7-21"),
+            "schedule": crontab(minute="*/10", hour="7-21"),
         },
     },
 )
