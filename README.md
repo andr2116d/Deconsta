@@ -237,7 +237,7 @@ que la seguridad está en el diseño, no al final:
 - **Cifrado en reposo.** Datos personales con AES-256-GCM y el contexto de la fila como dato asociado. Las búsquedas y la unicidad se hacen con huellas HMAC-SHA256, sin descifrar.
 - **Archivos cifrados antes de salir del servidor.** El bucket nunca entrega enlaces públicos ni prefirmados: el archivo llega por la API, después de comprobar el permiso.
 - **Contraseñas con Argon2id** (RFC 9106) y comparación en tiempo constante, aunque el usuario no exista.
-- **Sesiones en cookie** `HttpOnly`, `Secure` y `SameSite=Strict`, en el mismo dominio que la API.
+- **Sesiones en cookie** `HttpOnly`, `Secure` y `SameSite=Strict`, en el mismo dominio que la API. Se mantienen iniciadas 90 días desde el último uso salvo que se desmarque la casilla al ingresar, y cada cuenta ve y cierra desde «Mi cuenta» las de sus otros dispositivos.
 - **Límites de frecuencia** en Redis por origen, por usuario y por operación; bloqueo de cuentas por intentos fallidos.
 - **Bloqueo por abuso.** Tres documentos o vouchers que no corresponden en 24 horas bloquean el registro hasta que el gerente lo levante.
 - **Auditoría** de cada acción sobre deudas, pagos, cuentas y reglas.
