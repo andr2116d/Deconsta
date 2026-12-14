@@ -161,11 +161,13 @@ jobs:
               const comparacion = await github.rest.repos.compareCommitsWithBasehead({ owner, repo, basehead: `${pr.head.sha}...${destino}` });
               if (comparacion.data.ahead_by > 0) errores.push(`La rama está desactualizada: ${destino} tiene ${comparacion.data.ahead_by} commit(s) nuevos. Ejecuta git merge origin/${destino} y vuelve a hacer push.`);
             }
-            if (datos.mergeable === null) {
+            // Una PR fusionada ya no tiene conflictos que revisar; GitHub informa mergeable en null y
+            // la revisión esperaba en vano a que lo calculara.
+            if (!datos.merged && datos.mergeable === null) {
               await new Promise(r => setTimeout(r, 5000));
               datos = (await github.rest.pulls.get({ owner, repo, pull_number: pr.number })).data;
             }
-            if (datos.mergeable === false) errores.push(`La rama tiene conflictos con ${destino}.`);
+            if (!datos.merged && datos.mergeable === false) errores.push(`La rama tiene conflictos con ${destino}.`);
 
             core.setOutput('errores', JSON.stringify(errores));
             if (errores.length) core.setFailed(`${errores.length} problema(s) en la estructura de la PR.`);
