@@ -15,6 +15,7 @@ from app.core.cuerpo import Tope, limitar_cuerpo
 from app.core.errores import registrar_manejadores
 from app.core.migraciones import aplicar_pendientes
 from app.core.registro import configurar_registro, crear_middleware_seguridad
+from app.core.sobre_http import ENCABEZADO, registrar_manejadores_sobre
 from app.deudas.infraestructura.http.errores import registrar_manejadores_deudas
 from app.documentos.dominio.modelos import TAMANO_MAXIMO
 from app.documentos.infraestructura.http.errores import (
@@ -62,6 +63,7 @@ def crear_app(config: Settings = settings, contenedor: Contenedor | None = None)
     registrar_manejadores_pagos(app)
     registrar_manejadores_notificaciones(app)
     registrar_manejadores_historial(app)
+    registrar_manejadores_sobre(app)
     # Antes que el de seguridad: así un 413 también lleva sus cabeceras. Solo la subida de
     # documentos y de comprobantes admite un archivo; el margen cubre las cabeceras del multipart.
     subida = Tope(TAMANO_MAXIMO + 64 * 1024, respuesta_archivo_grande)
@@ -74,7 +76,7 @@ def crear_app(config: Settings = settings, contenedor: Contenedor | None = None)
         allow_origins=config.cors_origins,
         allow_credentials=True,
         allow_methods=["GET", "POST"],
-        allow_headers=["Content-Type"],
+        allow_headers=["Content-Type", ENCABEZADO],
     )
     app.include_router(api_v1, prefix="/api/v1")
 
