@@ -22,6 +22,13 @@ const guias = computed(() =>
   Array.from({ length: LINEAS + 1 }, (_, i) => (tope.value / LINEAS) * (LINEAS - i)),
 )
 const alto = (importe: number) => `${(importe / tope.value) * 100}%`
+// El promedio de los meses con cuotas: una línea para comparar cada mes de un vistazo.
+const promedio = computed(() => {
+  const conCuotas = props.meses.filter((m) => m.cuotas)
+  return conCuotas.length
+    ? conCuotas.reduce((suma, m) => suma + Number(m.total), 0) / conCuotas.length
+    : 0
+})
 
 // Las barras crecen al aparecer; con movimiento reducido, aparecen ya completas.
 const visible = ref(false)
@@ -59,12 +66,43 @@ const descripcion = (m: ResumenMes) =>
         </div>
       </div>
 
+      <!-- Promedio mensual. -->
+      <div
+        v-if="promedio"
+        aria-hidden="true"
+        class="pointer-events-none absolute inset-x-0 left-14 bottom-7 top-0"
+      >
+        <div
+          class="absolute inset-x-0 border-t-2 border-dashed border-aviso/70"
+          :style="{ bottom: alto(promedio) }"
+        >
+          <span
+            class="absolute left-1 -translate-y-full rounded-md bg-aviso-fondo px-1.5 py-0.5 text-[10px] font-bold text-aviso"
+          >
+            Promedio {{ solesCortos(promedio) }}
+          </span>
+        </div>
+      </div>
+
       <ol class="relative flex h-full items-stretch gap-1 pb-7 sm:gap-2" aria-label="Meses">
         <li
           v-for="(m, i) in meses"
           :key="m.mes"
-          class="group/barra relative flex flex-1 flex-col items-center justify-end"
+          class="group/barra relative flex flex-1 flex-col items-center justify-end rounded-t-[10px]"
+          :class="m.mes === actual ? 'bg-rosa-suave' : ''"
         >
+          <span
+            v-if="Number(m.total)"
+            aria-hidden="true"
+            class="absolute hidden text-[10px] font-extrabold whitespace-nowrap transition-opacity duration-500 sm:block"
+            :class="[
+              m.mes === actual ? 'text-acento' : 'text-secundario',
+              visible ? 'opacity-100' : 'opacity-0',
+            ]"
+            :style="{ bottom: `calc(${alto(Number(m.total))} + 4px)` }"
+          >
+            {{ solesCortos(Number(m.total)).replace('S/ ', '') }}
+          </span>
           <RouterLink
             :to="{ name: 'reporte-mes', params: { mes: m.mes } }"
             :aria-label="descripcion(m)"
@@ -75,7 +113,7 @@ const descripcion = (m: ResumenMes) =>
               :style="{ height: visible ? alto(Number(m.total)) : '0%' }"
             >
               <span class="block w-full bg-exito" :style="{ flexGrow: Number(m.pagado) }" />
-              <span class="block w-full bg-acento" :style="{ flexGrow: pendiente(m) }" />
+              <span class="block w-full bg-acento/40" :style="{ flexGrow: pendiente(m) }" />
               <span class="block w-full bg-error" :style="{ flexGrow: Number(m.vencido) }" />
             </span>
             <span
@@ -105,7 +143,7 @@ const descripcion = (m: ResumenMes) =>
             </span>
             <span class="flex justify-between gap-2">
               <span class="flex items-center gap-1.5 text-secundario">
-                <i class="size-2 rounded-full bg-acento" />A tiempo
+                <i class="size-2 rounded-full bg-acento/40" />A tiempo
               </span>
               {{ formatearSoles(pendiente(m)) }}
             </span>
@@ -135,10 +173,13 @@ const descripcion = (m: ResumenMes) =>
     <ul class="mt-4 flex flex-wrap gap-x-4 gap-y-1.5 text-[12px] text-secundario">
       <li class="flex items-center gap-1.5"><i class="size-2.5 rounded-[3px] bg-exito" />Pagado</li>
       <li class="flex items-center gap-1.5">
-        <i class="size-2.5 rounded-[3px] bg-acento" />Por pagar a tiempo
+        <i class="size-2.5 rounded-[3px] bg-acento/40" />Por pagar a tiempo
       </li>
       <li class="flex items-center gap-1.5">
         <i class="size-2.5 rounded-[3px] bg-error" />Vencido
+      </li>
+      <li class="flex items-center gap-1.5">
+        <i class="h-0 w-4 border-t-2 border-dashed border-aviso/70" />Promedio mensual
       </li>
     </ul>
   </div>
