@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 
+import { soltarAvisos } from '@/features/notificaciones/dispositivo'
 import { ErrorApi } from '@/shared/api/http'
 
 import * as api from '../api/acceso'
@@ -100,6 +101,8 @@ export const useSesionStore = defineStore('sesion', () => {
 
   async function salir(): Promise<void> {
     try {
+      // Con la sesión aún abierta: después el servidor ya no sabría de quién es la suscripción.
+      await soltarAvisos()
       await api.cerrarSesion()
     } finally {
       olvidar()

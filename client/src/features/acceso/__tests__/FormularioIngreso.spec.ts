@@ -124,7 +124,26 @@ describe('FormularioIngreso', () => {
     expect(JSON.parse(String(opciones.body))).toEqual({
       nombre_usuario: 'lucia.vega',
       contrasena: 'Secreta-2026',
+      recordar: true,
     })
     expect(formulario.emitted('ingreso')?.[0]).toEqual([{ ...SESION, primer_ingreso: true }])
+  })
+
+  it('mantiene la sesión iniciada salvo que se desmarque', async () => {
+    const fetch = simularFetch(respuesta(200, SESION), respuesta(200, SESION))
+    const formulario = montar()
+    await completar(formulario)
+    const casilla = formulario.find<HTMLInputElement>('input[name="recordar"]')
+    expect(casilla.element.checked).toBe(true)
+
+    await formulario.find('form').trigger('submit')
+    await flushPromises()
+    expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toMatchObject({ recordar: true })
+
+    await casilla.setValue(false)
+    await completar(formulario)
+    await formulario.find('form').trigger('submit')
+    await flushPromises()
+    expect(JSON.parse(String(fetch.mock.calls[1]?.[1]?.body))).toMatchObject({ recordar: false })
   })
 })
