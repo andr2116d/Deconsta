@@ -175,7 +175,27 @@ agregado a la pantalla de inicio.
 Solo para la gerencia. Un gráfico de barras apiladas con el total de cada mes del último año (lo
 pagado, lo que aún está a tiempo y lo vencido); cada barra muestra sus cifras al pasar el cursor o
 enfocarla y lleva a `/reportes/AAAA-MM`, el segundo nivel: las cifras del mes, el avance, cada cuota
-con su estado y quién la pagó, la navegación entre meses y la descarga del reporte en PDF.
+con su estado y quién la pagó, la navegación entre meses, la descarga del reporte en PDF y su envío
+por correo (`AccionesReporte`, también en el Resumen): a la cuenta y a hasta 5 direcciones más, con
+un mensaje opcional.
+
+</details>
+
+<details>
+<summary><b>Resumen y Mi jornada</b></summary>
+<br>
+
+El título responde la pregunta del día en una frase: al gerente, cuánto falta pagar, cuánto ya
+venció y cuánto vence hoy; a la asistente, cuántos pagos le tocan hoy. `ReglaDelMes` muestra el mes
+como una regla: cada cuota que falta pagar es un punto en su día (el tamaño es el importe y el color
+la urgencia) y lo de meses anteriores se junta en «Antes».
+
+- **Resumen:** la barra del dinero del mes (pagado, por verificar, vencido y lo que falta), lo que
+  falta pagar agrupado por urgencia (ya venció, vence hoy, próximos 7 días y el resto del mes) con
+  «Pedir que la paguen», y lo que espera su decisión.
+- **Mi jornada:** «Para hoy, en este orden»: lo que el gerente devolvió (con su motivo), lo que le
+  pidió pagar, lo vencido y lo que vence hoy, cada uno con dónde se paga y «Ya pagué»; debajo, el
+  resto del mes y lo suyo que espera al gerente.
 
 </details>
 

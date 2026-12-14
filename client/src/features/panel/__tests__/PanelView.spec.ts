@@ -18,6 +18,7 @@ const CUOTA = {
   vence_el: '2026-10-25',
   lugares_pago: ['agente'],
   pedido: null,
+  devuelta: null,
 }
 
 const RESUMEN = {
@@ -52,9 +53,19 @@ const RESUMEN = {
         desde: '2026-10-21T11:00:00Z',
       },
     ],
-    proximas: [
+    cuotas: [
+      { ...CUOTA, deuda_id: 'd4', concepto: 'Cable', importe: '182.40', vence_el: '2026-10-10' },
       { ...CUOTA, pedido: { id: 'x', asistente_id: 'a1', asistente: 'Lucía Vega', nota: null } },
     ],
+    mes: {
+      total: '460.30',
+      pagado: '182.40',
+      por_verificar: '0',
+      por_pagar: '277.90',
+      vencido: '182.40',
+      atrasado: '0',
+      cuotas_atrasadas: 0,
+    },
   },
 }
 
@@ -63,14 +74,18 @@ const JORNADA = {
   rol: 'asistente',
   resumen: null,
   jornada: {
-    por_completar: 2,
+    por_completar: 3,
     devueltas: 1,
     en_manos_del_gerente: 3,
     gerente: 'Valentina Ramos',
-    siguiente: {
-      ...CUOTA,
-      pedido: { id: 'x', asistente_id: 'a1', asistente: 'Lucía Vega', nota: 'Antes del corte.' },
-    },
+    cuotas: [
+      { ...CUOTA, deuda_id: 'd5', concepto: 'Seguro', vence_el: '2026-10-30' },
+      {
+        ...CUOTA,
+        pedido: { id: 'x', asistente_id: '1', asistente: 'Lucía Vega', nota: 'Antes del corte.' },
+      },
+      { ...CUOTA, deuda_id: 'd6', concepto: 'Cable', devuelta: 'Es de otro mes.' },
+    ],
     limite: '100.00',
   },
 }
@@ -119,6 +134,9 @@ async function montar() {
   return vista
 }
 
+/** El formato de soles separa «S/» con un espacio duro. */
+const plano = (texto: string) => texto.replace(/\s/g, ' ')
+
 describe('PanelView', () => {
   beforeEach(() => setActivePinia(createPinia()))
   afterEach(() => {
@@ -126,33 +144,44 @@ describe('PanelView', () => {
     document.body.innerHTML = ''
   })
 
-  it('al gerente le muestra sus cifras y lleva a cada decisión', async () => {
+  it('al gerente le dice cuánto falta, lo ordena por lo que apura y lo lleva a cada decisión', async () => {
     iniciarSesion('gerente')
     simularApi(RESUMEN)
 
     const vista = await montar()
 
-    expect(vista.text()).toContain('Lo que necesita tu decisión.')
-    expect(vista.text()).toContain('2 cuotas · 1 vencidas')
-    const bandeja = vista.get('ul').findAll('a')
-    expect(bandeja.map((a) => a.attributes('href'))).toEqual([
+    expect(plano(vista.get('h1').text())).toBe('Falta pagar S/ 277.90.')
+    expect(plano(vista.text())).toContain('S/ 182.40 ya venció. 2 cosas esperan tu decisión.')
+    expect(vista.text()).toContain('Octubre: 40% pagado')
+    expect(vista.findAll('h3').map((h) => h.text())).toEqual([
+      'Ya venció',
+      'En los próximos 7 días',
+    ])
+    const decisiones = vista.get('aside').findAll('a').slice(0, 2)
+    expect(decisiones.map((a) => a.attributes('href'))).toEqual([
       '/por-verificar?pago=p1',
       '/por-autorizar?deuda=d3',
     ])
     expect(vista.text()).toContain('Pedido a Lucía Vega')
+    expect(vista.text()).toContain('Descargar PDF')
   })
 
-  it('a la asistente le pone primero lo que le pidió su gerente', async () => {
+  it('a la asistente le ordena el día: lo devuelto, lo pedido y luego el resto', async () => {
     iniciarSesion('asistente')
     simularApi(JORNADA)
 
     const vista = await montar()
 
-    expect(vista.text()).toContain('Lucía, esto sigue en tu jornada.')
-    expect(vista.text()).toContain('Valentina te pidió pagarla')
-    expect(vista.text()).toContain('«Antes del corte.»')
-    expect(vista.text()).toContain('En manos de Valentina')
-    const pagar = vista.findAll('a').find((a) => a.text().includes('subir comprobante'))!
+    expect(vista.get('h1').text()).toBe('Lucía, hoy te tocan 2 pagos.')
+    const hoy = vista.findAll('ol > li').map((li) => li.text())
+    expect(hoy[0]).toContain('Valentina devolvió tu pago: «Es de otro mes.»')
+    expect(hoy[0]).toContain('Volver a subir el comprobante')
+    expect(hoy[1]).toContain('Valentina te pidió pagarla: «Antes del corte.»')
+    expect(vista.text()).toContain('Más adelante este mes')
+    expect(vista.text()).toContain('30 oct')
+    expect(vista.text()).toContain('3 registros tuyos esperan a Valentina.')
+    expect(vista.text()).not.toContain('Descargar PDF')
+    const pagar = vista.findAll('a').find((a) => a.text().includes('Ya pagué, subir comprobante'))!
     expect(pagar.attributes('href')).toBe('/registrar-pago?deuda=d2&cuota=1')
   })
 })

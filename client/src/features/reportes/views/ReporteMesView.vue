@@ -12,7 +12,8 @@ import BaseAviso from '@/shared/components/BaseAviso.vue'
 import BaseBoton from '@/shared/components/BaseBoton.vue'
 import BaseIcono from '@/shared/components/BaseIcono.vue'
 
-import { consultarMes, descargarPdf } from '../api/reportes'
+import { consultarMes } from '../api/reportes'
+import AccionesReporte from '../components/AccionesReporte.vue'
 import { ESTADOS_CUOTA, avance } from '../formato'
 import type { ReporteMes } from '../types'
 
@@ -25,8 +26,6 @@ const mes = computed(() => String(route.params.mes ?? ''))
 const reporte = ref<ReporteMes | null>(null)
 const cargando = ref(false)
 const fallo = ref<'conexion' | 'mes' | null>(null)
-const descargando = ref(false)
-const falloDescarga = ref(false)
 
 const resumen = computed(() => reporte.value?.resumen)
 const anterior = computed(() => sumarMeses(mes.value, -1))
@@ -43,8 +42,12 @@ function noAutenticado(error: unknown) {
   return false
 }
 
+function sesionTerminada() {
+  sesion.olvidar()
+  void router.replace({ name: 'inicio-sesion' })
+}
+
 async function cargar() {
-  falloDescarga.value = false
   if (!esMes(mes.value)) {
     reporte.value = null
     fallo.value = 'mes'
@@ -61,23 +64,6 @@ async function cargar() {
       error instanceof ErrorApi && error.codigo === 'DATOS_INVALIDOS' ? 'mes' : 'conexion'
   } finally {
     cargando.value = false
-  }
-}
-
-async function descargar() {
-  descargando.value = true
-  falloDescarga.value = false
-  try {
-    const archivo = await descargarPdf(mes.value)
-    const enlace = document.createElement('a')
-    enlace.href = URL.createObjectURL(archivo)
-    enlace.download = `deconsta-reporte-${mes.value}.pdf`
-    enlace.click()
-    URL.revokeObjectURL(enlace.href)
-  } catch (error) {
-    if (!noAutenticado(error)) falloDescarga.value = true
-  } finally {
-    descargando.value = false
   }
 }
 
@@ -123,16 +109,9 @@ watch(mes, cargar, { immediate: true })
             <BaseIcono nombre="derecha" class="size-4" />
           </RouterLink>
         </nav>
-        <BaseBoton :cargando="descargando" :deshabilitado="!reporte" @click="descargar">
-          <BaseIcono nombre="descarga" class="size-4" />
-          Descargar PDF
-        </BaseBoton>
+        <AccionesReporte v-if="reporte" :mes="mes" @sesion-terminada="sesionTerminada" />
       </div>
     </header>
-
-    <BaseAviso v-if="falloDescarga" tono="error" titulo="No pudimos preparar el PDF" class="mb-6">
-      Revisa tu conexión y vuelve a intentarlo en un momento.
-    </BaseAviso>
 
     <div v-if="fallo === 'mes'" class="flex flex-col items-start gap-3">
       <BaseAviso tono="aviso" titulo="Ese mes no tiene reporte" class="w-full">

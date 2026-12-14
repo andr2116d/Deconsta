@@ -314,7 +314,7 @@ http://localhost:8000/docs mientras corre la API (en producción Caddy no la exp
 </details>
 
 <details>
-<summary><b>Historial, panel, reportes y notificaciones</b> · 13 rutas</summary>
+<summary><b>Historial, panel, reportes y notificaciones</b> · 14 rutas</summary>
 
 | Ruta | Descripción |
 |---|---|
@@ -327,10 +327,11 @@ http://localhost:8000/docs mientras corre la API (en producción Caddy no la exp
 | `POST /notificaciones/dispositivo/baja` | Deja de avisar a este navegador |
 | `GET /historial` | Deudas con sus cuotas, pagos, moras y auditoría, con filtros |
 | `GET /historial/exportacion` | El mismo historial en CSV |
-| `GET /panel` | Resumen de la gerencia o jornada de la asistencia |
+| `GET /panel` | Resumen de la gerencia o jornada de la asistencia: las cifras del mes y cada cuota que falta pagar |
 | `GET /reportes/mensual` | Gerente: lo pagado, lo que falta y lo vencido de los últimos 12 meses |
 | `GET /reportes/mensual/{mes}` | Gerente: las cuotas que vencen en el mes `AAAA-MM`, con su estado y quién pagó |
 | `GET /reportes/mensual/{mes}/pdf` | Gerente: el mismo reporte en PDF |
+| `POST /reportes/mensual/{mes}/correo` | Gerente: el PDF por correo, a su cuenta o a hasta 5 direcciones (`para`), con un `mensaje` opcional |
 
 </details>
 
@@ -602,7 +603,23 @@ cuotas con un pago vigente y el historial, sin un estado elegido, oculta las deu
 Lo pagado se ve en el reporte mensual: cada cuota cuenta en el mes en que vence y es «pagada»
 (confirmada), «por verificar», «pendiente» o «vencida». El PDF (reportlab, A4) usa Manrope y los
 tonos de la aplicación; las fuentes estáticas están en `reportes/infraestructura/fuentes/` con su
-licencia OFL.
+licencia OFL. Abre con el mes en una frase (cuánto vence, cuánto se pagó, cuánto falta y cuánto
+está vencido), sigue con la barra del dinero del mes y la comparación con el mes anterior, y luego:
+qué falta pagar (lo vencido primero), lo que sigue sin pagarse de meses anteriores, qué se pagó
+(cuándo y quién) y, si hay más de una, el avance por categoría.
+
+`GET /panel` entrega al gerente las cifras del mes en curso (`mes`: total, pagado, por verificar,
+por pagar, vencido y lo atrasado de meses anteriores) y a los dos roles cada cuota que falta pagar,
+con el pedido del gerente y el motivo de la última devolución, si los hay.
+
+**El reporte por correo.** `POST /reportes/mensual/{mes}/correo` arma el mismo PDF y lo envía por
+SMTP con un resumen en HTML: sin `para`, al correo de la cuenta del gerente, que queda como
+`Reply-To`. A lo más 5 direcciones por envío y `LIMITE_ENVIO_REPORTES` envíos por hora (10). El SMTP
+se configura con `CORREO_SMTP_HOST`, `CORREO_SMTP_PUERTO`, `CORREO_SMTP_USUARIO`,
+`CORREO_SMTP_CLAVE`, `CORREO_SMTP_SEGURIDAD` (`starttls`, `ssl` o `ninguna`) y `CORREO_REMITENTE`.
+En desarrollo, Mailpit (`pnpm services:up`) atrapa los correos y se ven en http://localhost:8025;
+sin host, el envío responde 503 `CORREO_NO_DISPONIBLE`. En producción sirve, por ejemplo, Amazon
+SES (puerto 587, STARTTLS y sus credenciales SMTP, con el dominio verificado).
 
 </details>
 
