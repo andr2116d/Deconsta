@@ -1,0 +1,69 @@
+/** Proveedores y tarjeta de pagos: llegan descifrados solo dentro del navegador (sobres). */
+
+export type TipoBilletera = 'yape' | 'plin'
+export type TipoCuenta = 'ahorros' | 'corriente'
+export type Moneda = 'PEN' | 'USD'
+
+export interface BilleteraProveedor {
+  tipo: TipoBilletera
+  numero: string
+}
+
+export interface CuentaProveedor {
+  banco: string
+  tipo: TipoCuenta
+  moneda: Moneda
+  numero: string
+  cci: string | null
+}
+
+/** En la lista: las cuentas y billeteras van ocultas («•••• 4821»). */
+export interface ProveedorResumen {
+  id: string
+  nombre: string
+  razon_social: string
+  ruc: string
+  billetera: { tipo: TipoBilletera; numero: string } | null
+  cuenta: { banco: string; numero: string } | null
+  archivado: boolean
+}
+
+export interface Proveedor extends Omit<ProveedorResumen, 'billetera' | 'cuenta'> {
+  nombre_comercial: string | null
+  contacto: string | null
+  telefono: string | null
+  correo: string | null
+  direccion: string | null
+  billetera: BilleteraProveedor | null
+  cuenta: CuentaProveedor | null
+  creado_en: string
+  actualizado_en: string
+}
+
+export interface DatosProveedor {
+  razon_social: string
+  ruc: string
+  nombre_comercial: string
+  contacto: string
+  telefono: string
+  correo: string
+  direccion: string
+  billetera: { tipo: TipoBilletera | ''; numero: string }
+  cuenta: { banco: string; tipo: TipoCuenta | ''; moneda: Moneda | ''; numero: string; cci: string }
+}
+
+export interface TarjetaGuardada {
+  marca: 'visa' | 'mastercard' | 'amex' | 'diners' | 'otra'
+  ultimos: string
+  titular: string
+  vence_mes: number
+  vence_anio: number
+  registrada_en: string
+}
+
+/** El proveedor registrado al que corresponde el RUC del emisor de un documento. */
+export interface ProveedorDetectado {
+  id: string
+  nombre: string
+  ruc: string
+}
