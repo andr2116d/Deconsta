@@ -26,7 +26,7 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-from app.reportes.dominio.modelos import EstadoCuotaReporte, ReporteMes
+from app.reportes.dominio.modelos import CuotaReporte, EstadoCuotaReporte, ReporteMes
 
 FUENTES = Path(__file__).parent / "fuentes"
 NORMAL, SEMI, FUERTE = "Manrope", "Manrope-SemiBold", "Manrope-ExtraBold"
@@ -41,9 +41,11 @@ SECUNDARIO = HexColor("#736773")
 BORDE = HexColor("#E4DCE3")
 ERROR = HexColor("#A33B40")
 ERROR_FONDO = HexColor("#FCECEE")
+VERDE = HexColor("#286849")
+AMBAR = HexColor("#885D16")
 TONOS: dict[EstadoCuotaReporte, tuple[str, Color, Color]] = {
-    EstadoCuotaReporte.PAGADA: ("Pagada", HexColor("#286849"), HexColor("#E6F2EB")),
-    EstadoCuotaReporte.POR_VERIFICAR: ("Por verificar", HexColor("#885D16"), HexColor("#FFF3D8")),
+    EstadoCuotaReporte.PAGADA: ("Pagada", VERDE, HexColor("#E6F2EB")),
+    EstadoCuotaReporte.POR_VERIFICAR: ("Por verificar", AMBAR, HexColor("#FFF3D8")),
     EstadoCuotaReporte.PENDIENTE: ("Pendiente", CIRUELA, ROSA),
     EstadoCuotaReporte.VENCIDA: ("Vencida", ERROR, ERROR_FONDO),
 }
@@ -108,59 +110,88 @@ class Pastilla(Flowable):
         lienzo.drawCentredString(self.ancho / 2, 4, self.texto)
 
 
-class Cifras(Flowable):
-    """Las cuatro cifras del mes en tarjetas y la barra de lo pagado sobre el total."""
+def _dias(desde: date, hasta: date) -> int:
+    return (hasta - desde).days
 
-    ALTO_TARJETA = 58.0
+
+def situacion(cuota: CuotaReporte, hoy: date) -> str:
+    """«Vencida hace 3 días», «Vence hoy», «Vence en 9 días»."""
+    dias = _dias(hoy, cuota.vence_el)
+    if dias == 0:
+        return "Vence hoy"
+    if dias == -1:
+        return "Venció ayer"
+    if dias < 0:
+        return f"Vencida hace {-dias} días"
+    return "Vence mañana" if dias == 1 else f"Vence en {dias} días"
+
+
+def _suma(cuotas: list[CuotaReporte]) -> Decimal:
+    return sum((c.importe for c in cuotas), Decimal("0"))
+
+
+def _porcentaje(parte: Decimal, total: Decimal) -> int:
+    return round(parte / total * 100) if total else 0
+
+
+class BarraMes(Flowable):
+    """El dinero del mes en una barra: lo pagado, lo que espera verificación, lo vencido y lo que
+    aún no vence. Debajo de cada parte, su nombre, su importe y cuántas cuotas son."""
+
+    ALTO = 62.0
 
     def __init__(self, reporte: ReporteMes) -> None:
         super().__init__()
-        r = reporte.resumen
-        self.tarjetas = [
-            ("Total del mes", soles(r.total), f"{r.cuotas} cuota{'s' if r.cuotas != 1 else ''}"),
-            ("Pagado", soles(r.pagado), f"{r.cuotas_pagadas} de {r.cuotas} cuotas"),
-            ("Por pagar", soles(r.por_pagar), f"{r.cuotas - r.cuotas_pagadas} cuotas"),
-            ("Vencido", soles(r.vencido), "sin pagar y con la fecha pasada"),
-        ]
-        self.avance = float(r.pagado / r.total) if r.total else 0.0
-        self.hay_vencido = r.vencido > 0
+        cuotas = reporte.cuotas
+        grupos = (
+            ("Pagado", VERDE, [c for c in cuotas if c.estado is EstadoCuotaReporte.PAGADA]),
+            (
+                "Por verificar",
+                AMBAR,
+                [c for c in cuotas if c.estado is EstadoCuotaReporte.POR_VERIFICAR],
+            ),
+            ("Vencido", ERROR, [c for c in cuotas if c.estado is EstadoCuotaReporte.VENCIDA]),
+            ("Aún no vence", ROSA, [c for c in cuotas if c.estado is EstadoCuotaReporte.PENDIENTE]),
+        )
+        self.total = reporte.resumen.total
+        self.partes = [(nombre, color, _suma(lista), len(lista)) for nombre, color, lista in grupos]
 
     def wrap(self, *_: float) -> tuple[float, float]:
-        return ANCHO_UTIL, self.ALTO_TARJETA + 30
+        return ANCHO_UTIL, self.ALTO
 
     def draw(self) -> None:
         lienzo = self.canv
-        separacion = 8
-        ancho = (ANCHO_UTIL - 3 * separacion) / 4
-        base = 30
-        for i, (etiqueta, valor, detalle) in enumerate(self.tarjetas):
-            x = i * (ancho + separacion)
-            destacada = i == 0
-            alerta = i == 3 and self.hay_vencido
-            relleno = ERROR_FONDO if alerta else ROSA_SUAVE if i == 1 else FONDO
-            lienzo.setFillColor(CIRUELA if destacada else relleno)
-            lienzo.setStrokeColor(CIRUELA if destacada else ERROR if alerta else BORDE)
-            lienzo.setLineWidth(0.6)
-            lienzo.roundRect(x, base, ancho, self.ALTO_TARJETA, 9, stroke=1, fill=1)
-            claro = HexColor("#FFFFFF") if destacada else None
-            lienzo.setFillColor(claro or SECUNDARIO)
-            lienzo.setFont(SEMI, 7.5)
-            lienzo.drawString(x + 10, base + self.ALTO_TARJETA - 15, etiqueta.upper())
-            lienzo.setFillColor(claro or (ERROR if alerta else TINTA))
-            lienzo.setFont(FUERTE, 14.5)
-            lienzo.drawString(x + 10, base + 22, valor)
-            lienzo.setFillColor(ROSA if destacada else SECUNDARIO)
-            lienzo.setFont(NORMAL, 7)
-            lienzo.drawString(x + 10, base + 10, detalle)
-        # Barra de avance: cuánto del total ya se pagó.
+        alto_barra = 14
+        y = self.ALTO - alto_barra
         lienzo.setFillColor(FONDO)
-        lienzo.roundRect(0, 10, ANCHO_UTIL, 6, 3, stroke=0, fill=1)
-        if self.avance:
-            lienzo.setFillColor(HexColor("#286849"))
-            lienzo.roundRect(0, 10, max(6, ANCHO_UTIL * self.avance), 6, 3, stroke=0, fill=1)
-        lienzo.setFillColor(SECUNDARIO)
-        lienzo.setFont(SEMI, 7.5)
-        lienzo.drawRightString(ANCHO_UTIL, 0, f"{self.avance:.0%} del mes pagado")
+        lienzo.roundRect(0, y, ANCHO_UTIL, alto_barra, 4, stroke=0, fill=1)
+        x = 0.0
+        visibles = [p for p in self.partes if p[2] > 0]
+        for i, (_, color, importe, _) in enumerate(visibles):
+            ancho = ANCHO_UTIL * float(importe / self.total) if self.total else 0
+            lienzo.setFillColor(color)
+            # Solo los extremos llevan esquinas redondeadas.
+            radio = 4 if i in (0, len(visibles) - 1) else 0
+            lienzo.roundRect(x, y, ancho, alto_barra, radio, stroke=0, fill=1)
+            if 0 < i:
+                lienzo.rect(x, y, min(4, ancho), alto_barra, stroke=0, fill=1)
+            if i < len(visibles) - 1:
+                lienzo.rect(x + max(ancho - 4, 0), y, min(4, ancho), alto_barra, stroke=0, fill=1)
+            x += ancho
+        columna = ANCHO_UTIL / 4
+        for i, (nombre, color, importe, cantidad) in enumerate(self.partes):
+            cx = i * columna
+            lienzo.setFillColor(color)
+            lienzo.circle(cx + 4, y - 14, 3.5, stroke=0, fill=1)
+            lienzo.setFillColor(SECUNDARIO)
+            lienzo.setFont(SEMI, 8)
+            lienzo.drawString(cx + 12, y - 17, nombre)
+            lienzo.setFillColor(ERROR if nombre == "Vencido" and importe else TINTA)
+            lienzo.setFont(FUERTE, 13)
+            lienzo.drawString(cx, y - 34, soles(importe))
+            lienzo.setFillColor(SECUNDARIO)
+            lienzo.setFont(NORMAL, 7.5)
+            lienzo.drawString(cx, y - 45, f"{cantidad} cuota{'s' if cantidad != 1 else ''}")
 
 
 def _marca(lienzo: Canvas, x: float, y: float, escala: float = 1.0) -> None:
@@ -178,69 +209,243 @@ def _marca(lienzo: Canvas, x: float, y: float, escala: float = 1.0) -> None:
     lienzo.restoreState()
 
 
-def _filas(reporte: ReporteMes) -> list[list[Any]]:
-    concepto = _estilo("concepto", fontName=SEMI)
-    detalle = _estilo("detalle", fontSize=7, leading=9, textColor=SECUNDARIO)
-    derecha = _estilo("importe", fontName=SEMI, alignment=TA_RIGHT)
-    filas: list[list[Any]] = []
-    for c in reporte.cuotas:
-        pago = "—"
-        if c.pagado_el:
-            quien = reporte.nombres.get(c.pagado_por) if c.pagado_por else None
-            pago = fecha_corta(c.pagado_el) + (f"<br/>{_escapar(quien)}" if quien else "")
-        filas.append(
+def _encabezado_seccion(titulo: str, total: Decimal, color: Color = TINTA) -> Table:
+    tabla = Table(
+        [
             [
-                Paragraph(fecha_corta(c.vence_el), _estilo("vence")),
-                [
-                    Paragraph(_escapar(c.concepto), concepto),
-                    Paragraph(_escapar(c.categoria or "Otros"), detalle),
-                ],
-                Paragraph(f"{c.cuota} de {c.cuotas}", _estilo("cuota", textColor=SECUNDARIO)),
-                Paragraph(soles(c.importe), derecha),
-                Pastilla(c.estado),
-                Paragraph(pago, detalle),
+                Paragraph(
+                    _escapar(titulo),
+                    _estilo("seccion", fontName=FUERTE, fontSize=11.5, leading=14, textColor=color),
+                ),
+                Paragraph(
+                    soles(total),
+                    _estilo(
+                        "seccion-total",
+                        fontName=FUERTE,
+                        fontSize=11.5,
+                        leading=14,
+                        alignment=TA_RIGHT,
+                        textColor=color,
+                    ),
+                ),
+            ]
+        ],
+        colWidths=[ANCHO_UTIL - 120, 120],
+    )
+    tabla.setStyle(
+        TableStyle(
+            [
+                ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                ("LINEBELOW", (0, 0), (-1, 0), 1, color),
             ]
         )
-    return filas
-
-
-def _tabla(reporte: ReporteMes) -> Table:
-    titulo = _estilo("cabecera", fontName=SEMI, fontSize=7, textColor=SECUNDARIO)
-    cabecera = [
-        Paragraph(t.upper(), titulo)
-        for t in ("Vence", "Concepto", "Cuota", "Importe", "Estado", "Pagado el / por")
-    ]
-    cabecera[3] = Paragraph(
-        "IMPORTE",
-        _estilo("c-importe", fontName=SEMI, fontSize=7, textColor=SECUNDARIO, alignment=TA_RIGHT),
     )
-    filas = _filas(reporte)
-    total = reporte.resumen.total
-    pie = [
-        "",
-        Paragraph("Total del mes", _estilo("pie", fontName=FUERTE)),
-        "",
-        Paragraph(soles(total), _estilo("pie-importe", fontName=FUERTE, alignment=TA_RIGHT)),
-        "",
-        "",
+    # El título nunca queda solo al pie de una página: viaja con el comienzo de su tabla.
+    tabla.keepWithNext = True
+    return tabla
+
+
+def _concepto(c: CuotaReporte) -> list[Paragraph]:
+    detalle = c.categoria or "Sin categoría"
+    if c.cuotas > 1:
+        detalle += f", cuota {c.cuota} de {c.cuotas}"
+    return [
+        Paragraph(_escapar(c.concepto), _estilo("concepto", fontName=SEMI)),
+        Paragraph(
+            _escapar(detalle), _estilo("detalle", fontSize=7, leading=9, textColor=SECUNDARIO)
+        ),
     ]
-    anchos = [60, ANCHO_UTIL - 60 - 46 - 74 - 70 - 92, 46, 74, 70, 92]
-    tabla = Table([cabecera, *filas, pie], colWidths=anchos, repeatRows=1)
-    estilo = [
+
+
+def _tabla(filas: list[list[Any]], anchos: list[float]) -> Table:
+    tabla = Table(filas, colWidths=anchos, repeatRows=1)
+    estilo: list[tuple[Any, ...]] = [
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("TOPPADDING", (0, 0), (-1, -1), 6),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-        ("LEFTPADDING", (0, 0), (-1, -1), 6),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-        ("BACKGROUND", (0, 0), (-1, 0), FONDO),
-        ("LINEBELOW", (0, 0), (-1, 0), 0.6, BORDE),
-        ("LINEABOVE", (0, -1), (-1, -1), 1, CIRUELA),
-        ("BACKGROUND", (0, -1), (-1, -1), ROSA_SUAVE),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+        ("RIGHTPADDING", (-1, 0), (-1, -1), 0),
     ]
-    for i in range(1, len(filas) + 1):
+    for i in range(1, len(filas)):
         estilo.append(("LINEBELOW", (0, i), (-1, i), 0.4, BORDE))
     tabla.setStyle(TableStyle(estilo))
     return tabla
+
+
+def _cabecera(*titulos: str, derecha: tuple[int, ...] = ()) -> list[Paragraph]:
+    return [
+        Paragraph(
+            t,
+            _estilo(
+                f"cab-{i}",
+                fontName=SEMI,
+                fontSize=7.5,
+                textColor=SECUNDARIO,
+                alignment=TA_RIGHT if i in derecha else 0,
+            ),
+        )
+        for i, t in enumerate(titulos)
+    ]
+
+
+def _por_pagar(cuotas: list[CuotaReporte], hoy: date) -> Table:
+    """Lo que falta pagar: cuándo vencía o vence, qué es, cuánto y en qué situación está."""
+    derecha = _estilo("importe", fontName=FUERTE, alignment=TA_RIGHT)
+    filas: list[list[Any]] = [_cabecera("Vence", "Concepto", "Situación", "Importe", derecha=(3,))]
+    for c in cuotas:
+        vencida = c.vence_el < hoy
+        filas.append(
+            [
+                Paragraph(fecha_corta(c.vence_el), _estilo("vence")),
+                _concepto(c),
+                Paragraph(
+                    situacion(c, hoy),
+                    _estilo("situacion", fontName=SEMI, textColor=ERROR if vencida else TINTA),
+                ),
+                Paragraph(soles(c.importe), derecha),
+            ]
+        )
+    return _tabla(filas, [62, ANCHO_UTIL - 62 - 110 - 80, 110, 80])
+
+
+def _pagadas(reporte: ReporteMes) -> Table:
+    """Lo que se pagó: cuándo y quién, y si el gerente ya lo verificó."""
+    derecha = _estilo("importe", fontName=FUERTE, alignment=TA_RIGHT)
+    filas: list[list[Any]] = [
+        _cabecera("Vence", "Concepto", "Pagado el", "Estado", "Importe", derecha=(4,))
+    ]
+    for c in reporte.cuotas:
+        if not c.estado.pagada:
+            continue
+        quien = reporte.nombres.get(c.pagado_por) if c.pagado_por else None
+        pago = fecha_corta(c.pagado_el) if c.pagado_el else "—"
+        if quien:
+            pago += f"<br/><font size=7 color='{SECUNDARIO.hexval()}'>por {_escapar(quien)}</font>"
+        filas.append(
+            [
+                Paragraph(fecha_corta(c.vence_el), _estilo("vence")),
+                _concepto(c),
+                Paragraph(pago, _estilo("pago")),
+                Pastilla(c.estado),
+                Paragraph(soles(c.importe), derecha),
+            ]
+        )
+    return _tabla(filas, [62, ANCHO_UTIL - 62 - 96 - 74 - 80, 96, 74, 80])
+
+
+class BarraCategoria(Flowable):
+    """Cuánto pesa una categoría en el mes y qué parte de ella está pagada."""
+
+    def __init__(self, total: Decimal, pagado: Decimal, mayor: Decimal, ancho: float) -> None:
+        super().__init__()
+        self.total, self.pagado, self.mayor, self.ancho = total, pagado, mayor, ancho
+
+    def wrap(self, *_: float) -> tuple[float, float]:
+        return self.ancho, 8
+
+    def draw(self) -> None:
+        lienzo = self.canv
+        largo = self.ancho * float(self.total / self.mayor) if self.mayor else 0
+        lienzo.setFillColor(ROSA)
+        lienzo.roundRect(0, 0, max(largo, 3), 8, 3, stroke=0, fill=1)
+        if self.pagado:
+            lienzo.setFillColor(VERDE)
+            pagado = largo * float(self.pagado / self.total)
+            lienzo.roundRect(0, 0, max(pagado, 3), 8, 3, stroke=0, fill=1)
+
+
+def _categorias(reporte: ReporteMes) -> Table:
+    grupos: dict[str, list[CuotaReporte]] = {}
+    for c in reporte.cuotas:
+        grupos.setdefault(c.categoria or "Sin categoría", []).append(c)
+    orden = sorted(grupos.items(), key=lambda g: _suma(g[1]), reverse=True)
+    mayor = max((_suma(lista) for _, lista in orden), default=Decimal("0"))
+    ancho_barra = ANCHO_UTIL - 120 - 90 - 80
+    derecha = _estilo("importe", fontName=FUERTE, alignment=TA_RIGHT)
+    filas: list[list[Any]] = [_cabecera("Categoría", "Avance", "Pagado", "Total", derecha=(2, 3))]
+    for nombre, lista in orden:
+        total = _suma(lista)
+        pagado = _suma([c for c in lista if c.estado.pagada])
+        filas.append(
+            [
+                Paragraph(_escapar(nombre), _estilo("categoria", fontName=SEMI)),
+                BarraCategoria(total, pagado, mayor, ancho_barra - 8),
+                Paragraph(
+                    f"{_porcentaje(pagado, total)}%",
+                    _estilo("pct", alignment=TA_RIGHT, textColor=SECUNDARIO),
+                ),
+                Paragraph(soles(total), derecha),
+            ]
+        )
+    return _tabla(filas, [120, ancho_barra, 90, 80])
+
+
+def _frase(reporte: ReporteMes) -> Paragraph:
+    """El mes en una frase: cuánto vencía, cuánto se pagó, cuánto falta y qué está vencido."""
+    r = reporte.resumen
+    mes = MESES[r.mes.month - 1]
+
+    def fuerte(texto: str) -> str:
+        # Sin espacio partible: «S/» y la cifra van siempre en la misma línea.
+        return f"<font name='{FUERTE}'>{texto.replace(' ', '&nbsp;')}</font>"
+
+    if not r.cuotas:
+        texto = f"En {mes} no vence ninguna cuota."
+    else:
+        texto = (
+            f"En {mes} vencen {fuerte(soles(r.total))} en {r.cuotas} cuota"
+            f"{'s' if r.cuotas != 1 else ''}. Se pagó {fuerte(soles(r.pagado))}, el"
+            f" {_porcentaje(r.pagado, r.total)}%"
+        )
+        por_verificar = _suma(
+            [c for c in reporte.cuotas if c.estado is EstadoCuotaReporte.POR_VERIFICAR]
+        )
+        texto += (
+            f"; de eso, {fuerte(soles(por_verificar))} espera la verificación del gerente."
+            if por_verificar
+            else "."
+        )
+        if r.por_pagar:
+            texto += f" Falta pagar {fuerte(soles(r.por_pagar))}"
+            texto += (
+                f", de lo que <font name='{FUERTE}' color='{ERROR.hexval()}'>"
+                f"{soles(r.vencido).replace(' ', '&nbsp;')}</font> ya está vencido."
+                if r.vencido
+                else "."
+            )
+        else:
+            texto += " No falta pagar nada."
+    if reporte.atrasadas:
+        texto += (
+            f" Además siguen sin pagarse {fuerte(soles(_suma(reporte.atrasadas)))} de meses"
+            " anteriores."
+        )
+    return Paragraph(texto, _estilo("frase", fontSize=13, leading=19))
+
+
+def _comparacion(reporte: ReporteMes) -> Paragraph | None:
+    anterior = reporte.anterior
+    if not anterior or not anterior.total:
+        return None
+    mes = MESES[anterior.mes.month - 1]
+    actual = reporte.resumen.total
+    cambio = _porcentaje(actual - anterior.total, anterior.total)
+    variacion = (
+        f"{cambio}% más que"
+        if cambio > 0
+        else f"{-cambio}% menos que"
+        if cambio < 0
+        else "igual que"
+    )
+    return Paragraph(
+        f"Comparado con {mes}: este mes vence {variacion} el anterior"
+        f" ({soles(anterior.total)}). En {mes} se pagó el"
+        f" {_porcentaje(anterior.pagado, anterior.total)}% de lo que vencía.",
+        _estilo("comparacion", fontSize=8.5, leading=12, textColor=SECUNDARIO),
+    )
 
 
 class _LienzoNumerado(Canvas):
@@ -319,28 +524,51 @@ def pdf_del_reporte(reporte: ReporteMes, generado: datetime, zona: ZoneInfo) -> 
         lienzo.setLineWidth(0.6)
         lienzo.line(MARGEN, alto - 35 * mm, A4[0] - MARGEN, alto - 35 * mm)
 
-    titulo = _estilo("titulo", fontName=FUERTE, fontSize=12, leading=15, spaceAfter=8)
     nota = _estilo("nota", fontSize=7.5, leading=10, textColor=SECUNDARIO)
-    historia: list[Flowable] = [Cifras(reporte), Spacer(1, 16)]
-    if reporte.cuotas:
+    hoy = reporte.hoy
+    historia: list[Flowable] = [_frase(reporte), Spacer(1, 14), BarraMes(reporte)]
+    comparacion = _comparacion(reporte)
+    if comparacion:
+        historia += [Spacer(1, 8), comparacion]
+    falta = [c for c in reporte.cuotas if not c.estado.pagada]
+    falta.sort(key=lambda c: (c.vence_el >= hoy, c.vence_el))
+    if falta:
         historia += [
-            Paragraph("Cuotas del mes", titulo),
-            _tabla(reporte),
-            Spacer(1, 10),
-            Paragraph(
-                "Cada cuota cuenta en el mes en que vence. «Pagada»: su pago está confirmado."
-                " «Por verificar»: su pago espera la verificación del gerente. «Vencida»: falta"
-                " pagarla y su fecha ya pasó. Importes en soles; no incluyen moras ni comisiones.",
-                nota,
-            ),
+            Spacer(1, 18),
+            _encabezado_seccion("Qué falta pagar", _suma(falta)),
+            _por_pagar(falta, hoy),
         ]
-    else:
-        historia.append(
-            Paragraph(
-                f"No hay cuotas registradas que venzan en {mes}.",
-                _estilo("vacio", fontName=SEMI, fontSize=10, textColor=SECUNDARIO),
-            )
-        )
+    if reporte.atrasadas:
+        historia += [
+            Spacer(1, 18),
+            _encabezado_seccion(
+                "Sigue sin pagarse de meses anteriores", _suma(reporte.atrasadas), ERROR
+            ),
+            _por_pagar(reporte.atrasadas, hoy),
+        ]
+    pagadas = [c for c in reporte.cuotas if c.estado.pagada]
+    if pagadas:
+        historia += [
+            Spacer(1, 18),
+            _encabezado_seccion("Qué se pagó", _suma(pagadas), VERDE),
+            _pagadas(reporte),
+        ]
+    # El desglose solo dice algo cuando hay más de una categoría.
+    if len({c.categoria for c in reporte.cuotas}) > 1:
+        historia += [
+            Spacer(1, 18),
+            _encabezado_seccion("Por categoría", reporte.resumen.total),
+            _categorias(reporte),
+        ]
+    historia += [
+        Spacer(1, 14),
+        Paragraph(
+            "Cada cuota cuenta en el mes en que vence. «Pagada»: su pago está confirmado."
+            " «Por verificar»: su pago espera la verificación del gerente. «Vencida»: falta"
+            " pagarla y su fecha ya pasó. Importes en soles; no incluyen moras ni comisiones.",
+            nota,
+        ),
+    ]
     documento.build(
         historia,
         onFirstPage=encabezado,
