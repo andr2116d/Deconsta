@@ -1,10 +1,11 @@
 from typing import Annotated
 
-from fastapi import Depends, Request
+from fastapi import Depends, Request, Response
 
 from app.acceso.aplicacion.autenticar import SesionActiva
 from app.acceso.dominio.errores import IncorporacionPendiente, SinPermiso
 from app.acceso.dominio.modelos import Rol
+from app.acceso.infraestructura.http.cookie import poner_cookie_sesion
 from app.contenedor import Contenedor
 
 
@@ -25,9 +26,13 @@ def origen(request: Request) -> str:
 OrigenDep = Annotated[str, Depends(origen)]
 
 
-def sesion_actual(request: Request, contenedor: ContenedorDep) -> SesionActiva:
+def sesion_actual(request: Request, response: Response, contenedor: ContenedorDep) -> SesionActiva:
     token = request.cookies.get(contenedor.config.cookie_sesion_nombre)
-    return contenedor.autenticar.ejecutar(token)
+    sesion = contenedor.autenticar.ejecutar(token)
+    # La sesión recordada se extendió con este uso: la cookie se extiende con ella.
+    if sesion.renovada and token and sesion.expira_en:
+        poner_cookie_sesion(response, contenedor.config, token, sesion.expira_en, recordar=True)
+    return sesion
 
 
 SesionDep = Annotated[SesionActiva, Depends(sesion_actual)]

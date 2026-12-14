@@ -7,7 +7,12 @@ from zoneinfo import ZoneInfo
 from redis import Redis
 from sqlalchemy import Engine
 
-from app.acceso.aplicacion.autenticar import Autenticar, CerrarSesion
+from app.acceso.aplicacion.autenticar import (
+    Autenticar,
+    CerrarSesion,
+    CerrarSesiones,
+    ConsultarSesiones,
+)
 from app.acceso.aplicacion.cambiar_contrasena import CambiarContrasena
 from app.acceso.aplicacion.crear_cuenta import CrearCuenta
 from app.acceso.aplicacion.cuenta import (
@@ -31,6 +36,7 @@ from app.acceso.aplicacion.incorporacion import (
 )
 from app.acceso.aplicacion.iniciar_sesion import IniciarSesion
 from app.acceso.aplicacion.limites import LimitesAcceso
+from app.acceso.dominio.modelos import DuracionSesion
 from app.acceso.dominio.puertos import Limite
 from app.acceso.infraestructura.cifrado import CifradorDatos
 from app.acceso.infraestructura.contrasenas import ProtectorArgon2
@@ -171,6 +177,8 @@ class Contenedor:
     iniciar_sesion: IniciarSesion
     autenticar: Autenticar
     cerrar_sesion: CerrarSesion
+    consultar_sesiones: ConsultarSesiones
+    cerrar_sesiones: CerrarSesiones
     cambiar_contrasena: CambiarContrasena
     desbloquear_asistente: DesbloquearAsistente
     crear_cuenta: CrearCuenta
@@ -270,6 +278,10 @@ class Contenedor:
         reloj = ahora_utc
         # Zona del negocio: define, por ejemplo, cuándo empieza el mes para los límites mensuales.
         zona = ZoneInfo(config.timezone)
+        duracion_sesion = DuracionSesion(
+            normal=timedelta(minutes=config.sesion_duracion_minutos),
+            recordada=timedelta(days=config.sesion_recordada_dias),
+        )
 
         def unidad() -> UnidadDeTrabajoSql:
             return UnidadDeTrabajoSql(motor, cifrador)
@@ -338,10 +350,12 @@ class Contenedor:
                 limitador,
                 limites,
                 reloj,
-                timedelta(minutes=config.sesion_duracion_minutos),
+                duracion_sesion,
             ),
-            autenticar=Autenticar(unidad, reloj),
+            autenticar=Autenticar(unidad, reloj, duracion_sesion),
             cerrar_sesion=CerrarSesion(unidad, reloj),
+            consultar_sesiones=ConsultarSesiones(unidad, reloj),
+            cerrar_sesiones=CerrarSesiones(unidad, reloj),
             cambiar_contrasena=CambiarContrasena(unidad, contrasenas, limitador, limites, reloj),
             crear_cuenta=CrearCuenta(unidad, contrasenas, reloj),
             consultar_documentos=ConsultarDocumentos(unidad, reloj),

@@ -60,7 +60,10 @@ class Settings(BaseSettings):
     # https://dominio, sin ruta; con otra forma, la firma VAPID falla y no sale ningún aviso.
     vapid_contacto: str = "https://deconsta.andr2116d.online"
 
+    # Sin «Mantener la sesión iniciada»: plazo fijo desde el ingreso.
     sesion_duracion_minutos: int = Field(default=480, ge=5, le=1440)
+    # Con «Mantener la sesión iniciada»: plazo desde el último uso; cada uso lo renueva.
+    sesion_recordada_dias: int = Field(default=90, ge=1, le=365)
     cookie_sesion_nombre: str = "deconsta_sesion"
     # Solo se envía por HTTPS. Únicamente puede desactivarse en desarrollo local sobre http.
     cookie_segura: bool = True

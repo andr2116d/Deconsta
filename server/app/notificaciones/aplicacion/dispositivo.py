@@ -43,7 +43,9 @@ RUTA_POR_PAGAR = "/pagos-por-completar"
 BASE64URL = re.compile(r"[A-Za-z0-9_-]+={0,2}")
 
 
-def suscripcion_de(usuario_id: UUID, endpoint: str, p256dh: str, auth: str) -> Suscripcion:
+def suscripcion_de(
+    usuario_id: UUID, endpoint: str, p256dh: str, auth: str, sesion_id: UUID | None = None
+) -> Suscripcion:
     """La suscripción que entregó el navegador (PushSubscription.toJSON), validada."""
     if (
         not endpoint.startswith("https://")
@@ -52,7 +54,7 @@ def suscripcion_de(usuario_id: UUID, endpoint: str, p256dh: str, auth: str) -> S
         or not (10 <= len(auth) <= 100 and BASE64URL.fullmatch(auth))
     ):
         raise SuscripcionInvalida()
-    return Suscripcion(usuario_id, endpoint, p256dh, auth)
+    return Suscripcion(usuario_id, endpoint, p256dh, auth, sesion_id)
 
 
 class _OperacionDispositivo:
@@ -70,7 +72,7 @@ class ConsultarClavePush(_OperacionDispositivo):
 
 class SuscribirDispositivo(_OperacionDispositivo):
     def ejecutar(self, sesion: SesionActiva, endpoint: str, p256dh: str, auth: str) -> None:
-        suscripcion = suscripcion_de(sesion.usuario.id, endpoint, p256dh, auth)
+        suscripcion = suscripcion_de(sesion.usuario.id, endpoint, p256dh, auth, sesion.sesion_id)
         with self._unidad() as uow:
             uow.suscripciones.guardar(suscripcion)
 

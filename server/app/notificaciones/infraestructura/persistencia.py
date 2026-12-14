@@ -139,14 +139,16 @@ class RepositorioSuscripcionesSql:
     def guardar(self, suscripcion: Suscripcion) -> None:
         self._conexion.execute(
             text(
-                "INSERT INTO suscripcion_push (id, usuario_id, endpoint, p256dh, auth)"
-                " VALUES (:id, :usuario_id, :endpoint, :p256dh, :auth)"
+                "INSERT INTO suscripcion_push (id, usuario_id, sesion_id, endpoint, p256dh, auth)"
+                " VALUES (:id, :usuario_id, :sesion_id, :endpoint, :p256dh, :auth)"
                 " ON CONFLICT (endpoint) DO UPDATE SET usuario_id = excluded.usuario_id,"
-                " p256dh = excluded.p256dh, auth = excluded.auth, creada_en = now()"
+                " sesion_id = excluded.sesion_id, p256dh = excluded.p256dh, auth = excluded.auth,"
+                " creada_en = now()"
             ),
             {
                 "id": uuid4(),
                 "usuario_id": suscripcion.usuario_id,
+                "sesion_id": suscripcion.sesion_id,
                 "endpoint": suscripcion.endpoint,
                 "p256dh": suscripcion.p256dh,
                 "auth": suscripcion.auth,
@@ -170,14 +172,19 @@ class RepositorioSuscripcionesSql:
         )
 
     def de(self, usuario_id: UUID) -> list[Suscripcion]:
+        """Las suscripciones de la cuenta cuya sesión sigue abierta: un dispositivo donde la
+        sesión se cerró o venció no recibe avisos con las deudas de la cuenta."""
         filas = self._conexion.execute(
             text(
-                "SELECT usuario_id, endpoint, p256dh, auth FROM suscripcion_push"
-                " WHERE usuario_id = :usuario_id ORDER BY creada_en"
+                "SELECT p.usuario_id, p.endpoint, p.p256dh, p.auth, p.sesion_id"
+                " FROM suscripcion_push p JOIN sesion s ON s.id = p.sesion_id"
+                " WHERE p.usuario_id = :usuario_id AND s.usuario_id = p.usuario_id"
+                " AND s.revocada_en IS NULL AND s.expira_en > now()"
+                " ORDER BY p.creada_en"
             ),
             {"usuario_id": usuario_id},
         ).all()
-        return [Suscripcion(f.usuario_id, f.endpoint, f.p256dh, f.auth) for f in filas]
+        return [Suscripcion(f.usuario_id, f.endpoint, f.p256dh, f.auth, f.sesion_id) for f in filas]
 
 
 class RepositorioVencimientosSql:

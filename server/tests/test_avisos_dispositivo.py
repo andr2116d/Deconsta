@@ -219,6 +219,39 @@ def test_el_contacto_vapid_debe_poder_firmarse(contacto: str, valido: bool) -> N
             Settings(vapid_contacto=contacto)
 
 
+def test_el_dispositivo_cuya_sesion_se_cerro_deja_de_recibir_avisos(
+    cliente: TestClient, gerente: TestClient, equipo: Equipo
+) -> None:
+    otra(
+        gerente,
+        63,
+        "2026-10",
+        concepto="Internet de la casa",
+        cuotas=[{"vence_el": hoy().isoformat(), "importe": "99.90"}],
+    )
+    otro_dispositivo = sesion(cliente, equipo.gerente)
+    gerente.post(DISPOSITIVO, json=suscripcion(1))
+    otro_dispositivo.post(DISPOSITIVO, json=suscripcion(2))
+    # Desde este dispositivo se cierra la sesión del otro (por ejemplo, una laptop perdida).
+    [_, de_otro] = gerente.get("/api/v1/auth/sesiones").json()
+    assert gerente.post(f"/api/v1/auth/sesiones/{de_otro['id']}/cierre").status_code == 204
+
+    motor = crear_motor(base_de(cliente))
+    enviador = EnviadorDePrueba()
+    avisar = AvisarVencimientos(
+        lambda: UnidadNotificacionesSql(motor),
+        PublicadorEnMemoria(),
+        enviador,
+        ahora_utc,
+        ZoneInfo("America/Lima"),
+    )
+    try:
+        avisar.ejecutar()
+    finally:
+        motor.dispose()
+    assert [e for e, _ in enviador.enviados] == [suscripcion(1)["endpoint"]]
+
+
 def test_cada_vuelta_suma_un_aviso_nuevo_en_el_dispositivo(
     cliente: TestClient, gerente: TestClient
 ) -> None:
