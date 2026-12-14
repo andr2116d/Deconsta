@@ -15,6 +15,11 @@ class RepositorioReportes(Protocol):
         con su estado a la fecha `hoy`, ordenadas por vencimiento y concepto."""
         ...
 
+    def sin_pagar_antes(self, gerente_id: UUID, antes_de: date, hoy: date) -> list[CuotaReporte]:
+        """Las cuotas que vencieron antes de `antes_de` y a la fecha `hoy` siguen sin un pago
+        vigente, ordenadas por vencimiento y concepto."""
+        ...
+
 
 class UnidadReportes(Protocol):
     """Solo lectura: al salir se cierra la transacción."""

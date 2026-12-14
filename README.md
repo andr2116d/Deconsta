@@ -263,14 +263,15 @@ Requisitos: Node (versión de `.nvmrc`) con corepack, [uv](https://docs.astral.s
 corepack enable && pnpm install
 (cd server && uv sync --group ocr)
 cp server/.env.example server/.env    # genera las tres claves CLAVE_* (ver server/README.md)
-pnpm services:up                       # Postgres, Redis y SeaweedFS (S3 local)
+pnpm services:up                       # Postgres, Redis, SeaweedFS (S3 local) y Mailpit
 pnpm init:gerente --nombres "Ana" --apellidos "Torres" --correo ana@ejemplo.pe \
   --tipo-documento dni --numero-documento 45678912
 pnpm dev                               # client, API y worker
 ```
 
 Abre http://localhost:5173 e ingresa con el usuario y la contraseña temporal que imprimió
-`init:gerente`. Desde **Mi equipo** registras a tus asistentes.
+`init:gerente`. Desde **Mi equipo** registras a tus asistentes. Los correos que envía Deconsta en desarrollo (el reporte
+mensual) se ven en http://localhost:8025.
 
 > [!TIP]
 > Para probar la revisión con IA sin clave de la API, pon `IA_PROVEEDOR=claude_code` en

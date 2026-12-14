@@ -1,4 +1,4 @@
-import { descargar, solicitar } from '@/shared/api/http'
+import { descargar, enviarJson, solicitar } from '@/shared/api/http'
 
 import type { ReporteMes, SerieMensual } from '../types'
 
@@ -13,3 +13,10 @@ export const consultarMes = (mes: string) =>
 
 /** El reporte del mes en PDF. */
 export const descargarPdf = (mes: string) => descargar(`${BASE}/${encodeURIComponent(mes)}/pdf`)
+
+/** Envía el PDF del mes por correo; sin direcciones, al correo de la cuenta. */
+export const enviarPorCorreo = (mes: string, para: string[], mensaje: string | null) =>
+  enviarJson<{ enviado_a: string[] }>(`${BASE}/${encodeURIComponent(mes)}/correo`, {
+    para,
+    mensaje,
+  })

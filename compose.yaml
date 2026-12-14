@@ -42,6 +42,14 @@ services:
       - seaweedfs_data:/data
       - ./docker/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
 
+  # Atrapa los correos que envía Deconsta en desarrollo (el reporte mensual): se ven en
+  # http://localhost:8025 y no sale ninguno a internet.
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
 volumes:
   seaweedfs_data:
   postgres_data:

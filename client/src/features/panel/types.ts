@@ -27,6 +27,22 @@ export interface CuotaPanel {
   vence_el: string
   lugares_pago: LugarPago[]
   pedido: { id: string; asistente_id: string; asistente: string; nota: string | null } | null
+  /** El motivo con que el gerente devolvió su último pago; null si no se devolvió. */
+  devuelta: string | null
+}
+
+/** Las cuotas que vencen en el mes en curso, y lo que sigue sin pagarse de meses anteriores. */
+export interface CifrasMes {
+  /** `pagado` + `por_verificar` + `por_pagar`. */
+  total: string
+  pagado: string
+  por_verificar: string
+  por_pagar: string
+  /** Parte de `por_pagar` cuya fecha ya pasó. */
+  vencido: string
+  /** Lo de meses anteriores que sigue sin pagarse; no entra en `total`. */
+  atrasado: string
+  cuotas_atrasadas: number
 }
 
 export interface Resumen {
@@ -36,7 +52,9 @@ export interface Resumen {
   pagado_mes: string
   pagos_mes: number
   pendientes: Pendiente[]
-  proximas: CuotaPanel[]
+  /** Lo que falta pagar del mes en curso y lo atrasado, de la que vence antes a la que después. */
+  cuotas: CuotaPanel[]
+  mes: CifrasMes
 }
 
 export interface Jornada {
@@ -45,8 +63,8 @@ export interface Jornada {
   devueltas: number
   en_manos_del_gerente: number
   gerente: string
-  /** Primero lo que pidió el gerente; si no hay, lo que vence antes. */
-  siguiente: CuotaPanel | null
+  /** Lo que falta pagar del mes en curso y lo atrasado, de la que vence antes a la que después. */
+  cuotas: CuotaPanel[]
   /** Sobre este importe, lo registrado espera autorización; null: sin límite. */
   limite: string | null
 }

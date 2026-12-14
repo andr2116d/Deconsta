@@ -2,8 +2,9 @@ from datetime import date
 from decimal import Decimal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from app.core.esquemas import Entrada
 from app.reportes.dominio.modelos import (
     CuotaReporte,
     EstadoCuotaReporte,
@@ -95,3 +96,13 @@ class ReporteMesSalida(BaseModel):
             resumen=ResumenMesSalida.desde(reporte.resumen),
             cuotas=[CuotaReporteSalida.desde(c, reporte.nombres) for c in reporte.cuotas],
         )
+
+
+class EnvioReporteEntrada(Entrada):
+    # Vacío: va al correo de la cuenta del gerente.
+    para: list[str] = Field(default_factory=list, max_length=10)
+    mensaje: str | None = Field(default=None, max_length=500)
+
+
+class EnvioReporteSalida(BaseModel):
+    enviado_a: list[str]

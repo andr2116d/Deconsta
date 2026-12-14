@@ -12,7 +12,7 @@ from app.acceso.infraestructura.cifrado import CifradorDatos
 from app.deudas.dominio.modelos import LugarPago
 from app.deudas.infraestructura.persistencia import PAGO_VIGENTE
 from app.documentos.infraestructura.persistencia import RepositorioCuentasSql
-from app.panel.dominio.modelos import CuotaProxima, Pendiente, TipoPendiente
+from app.panel.dominio.modelos import CifrasMes, CuotaProxima, Pendiente, TipoPendiente
 
 CUOTAS = "FROM cuota_deuda c JOIN deuda d ON d.id = c.deuda_id"
 # La cuota aún no tiene un pago vigente.
@@ -26,7 +26,10 @@ COLUMNAS_CUOTA = """
     c.deuda_id, d.concepto, d.categoria_id, c.numero AS cuota,
     (SELECT count(*) FROM cuota_deuda t WHERE t.deuda_id = d.id) AS cuotas,
     c.importe, c.vence_el, d.lugares_pago,
-    pp.id AS pedido_id, pp.asistente_id AS pedido_a, pp.nota
+    pp.id AS pedido_id, pp.asistente_id AS pedido_a, pp.nota,
+    (SELECT pago.motivo_decision FROM pago WHERE pago.deuda_id = c.deuda_id
+        AND pago.cuota = c.numero AND pago.estado = 'devuelto'
+        ORDER BY pago.decidido_en DESC NULLS LAST LIMIT 1) AS devuelta
 """
 PEDIDO = """
     LEFT JOIN pedido_pago pp ON pp.deuda_id = c.deuda_id AND pp.cuota = c.numero
@@ -47,6 +50,7 @@ def _cuota(fila: Row[Any]) -> CuotaProxima:
         pedido_id=fila.pedido_id,
         pedido_a=fila.pedido_a,
         nota=fila.nota,
+        devuelta=fila.devuelta,
     )
 
 
@@ -125,18 +129,41 @@ class RepositorioPanelSql:
         ).all()
         return [_cuota(f) for f in filas]
 
-    def pedidas_a(self, asistente_id: UUID) -> list[CuotaProxima]:
-        filas = self._conexion.execute(
+    def cifras_mes(self, gerente_id: UUID, desde: date, hasta: date, hoy: date) -> CifrasMes:
+        estado = (
+            "(SELECT pago.estado FROM pago WHERE pago.deuda_id = c.deuda_id"
+            f" AND pago.cuota = c.numero AND {PAGO_VIGENTE} LIMIT 1)"
+        )
+        fila = self._conexion.execute(
             text(
-                f"SELECT {COLUMNAS_CUOTA} FROM pedido_pago pp"
-                " JOIN cuota_deuda c ON c.deuda_id = pp.deuda_id AND c.numero = pp.cuota"
-                " JOIN deuda d ON d.id = c.deuda_id"
-                " WHERE pp.asistente_id = :asistente_id AND pp.retirado_en IS NULL"
-                f" AND d.estado = 'registrada' AND {SIN_PAGO} ORDER BY pp.pedido_en"
+                f"SELECT coalesce(sum(c.importe) FILTER (WHERE c.vence_el >= :desde), 0) AS total,"
+                " coalesce(sum(c.importe) FILTER (WHERE c.vence_el >= :desde"
+                " AND x.estado = 'confirmado'), 0) AS pagado,"
+                " coalesce(sum(c.importe) FILTER (WHERE c.vence_el >= :desde"
+                " AND x.estado = 'por_verificar'), 0) AS por_verificar,"
+                " coalesce(sum(c.importe) FILTER (WHERE c.vence_el >= :desde"
+                " AND x.estado IS NULL), 0) AS por_pagar,"
+                " coalesce(sum(c.importe) FILTER (WHERE c.vence_el >= :desde AND c.vence_el < :hoy"
+                " AND x.estado IS NULL), 0) AS vencido,"
+                " coalesce(sum(c.importe) FILTER (WHERE c.vence_el < :desde"
+                " AND x.estado IS NULL), 0) AS atrasado,"
+                " count(*) FILTER (WHERE c.vence_el < :desde AND x.estado IS NULL)"
+                " AS cuotas_atrasadas"
+                f" {CUOTAS} CROSS JOIN LATERAL (SELECT {estado} AS estado) x"
+                " WHERE d.gerente_id = :gerente_id AND d.estado = 'registrada'"
+                " AND c.vence_el <= :hasta"
             ),
-            {"asistente_id": asistente_id},
-        ).all()
-        return [_cuota(f) for f in filas]
+            {"gerente_id": gerente_id, "desde": desde, "hasta": hasta, "hoy": hoy},
+        ).one()
+        return CifrasMes(
+            total=fila.total,
+            pagado=fila.pagado,
+            por_verificar=fila.por_verificar,
+            por_pagar=fila.por_pagar,
+            vencido=fila.vencido,
+            atrasado=fila.atrasado,
+            cuotas_atrasadas=int(fila.cuotas_atrasadas),
+        )
 
     def devueltas(self, gerente_id: UUID) -> int:
         fila = self._conexion.execute(

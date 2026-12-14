@@ -90,3 +90,7 @@ class ReporteMes:
     # El nombre de cada cuenta que pagó alguna cuota, y el del gerente dueño del espacio.
     nombres: dict[UUID, str] = field(default_factory=dict)
     gerente: str = ""
+    # Lo de meses anteriores que a la fecha sigue sin pagarse.
+    atrasadas: list[CuotaReporte] = field(default_factory=list)
+    # Las cifras del mes anterior, para comparar.
+    anterior: ResumenMes | None = None
