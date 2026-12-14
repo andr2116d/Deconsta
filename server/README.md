@@ -61,6 +61,8 @@ app/
   historial/       consulta con filtros, auditoría por deuda y exportación CSV
   panel/           resumen de la gerencia y jornada de la asistencia
   notificaciones/  notificaciones persistentes y avisos en tiempo real (Redis + SSE)
+  proveedores/     proveedores, tarjeta de pagos y reconocimiento del proveedor por su RUC
+  correo/          envío de correos por SMTP
   workers/         aplicación de Celery y sus colas
   contenedor.py    conecta cada caso de uso con sus adaptadores
 migraciones/       NNNN_descripcion.sql
@@ -351,6 +353,26 @@ Cada regla vive en el `dominio` de su módulo y tiene sus pruebas. Este es el de
 mantenga el código.
 
 <details>
+<summary><b>Proveedores y tarjeta de pagos</b> · 10 rutas</summary>
+
+Solo el gerente (403 `SIN_PERMISO`). Todo va en sobres cifrados: ver «Sobres cifrados».
+
+| Ruta | Descripción |
+|---|---|
+| `GET /seguridad/clave-sobre` | Clave pública ECDH del servidor para armar los sobres |
+| `GET /proveedores` | Proveedores activos (`archivados=true` incluye los archivados), con cuentas ocultas |
+| `GET /proveedores/{proveedor_id}` | Ficha completa del proveedor |
+| `POST /proveedores` | Registra un proveedor |
+| `POST /proveedores/{proveedor_id}/edicion` | Reemplaza sus datos |
+| `POST /proveedores/{proveedor_id}/archivado` | Lo archiva: deja de reconocerse en los documentos; `/reactivacion` lo devuelve |
+| `GET /cuenta/tarjeta` | Marca, últimos 4 dígitos, titular y vencimiento; `null` sin tarjeta |
+| `POST /cuenta/tarjeta` | Registra o reemplaza la tarjeta |
+| `POST /cuenta/tarjeta/revelacion` | El número completo, con la contraseña |
+| `POST /cuenta/tarjeta/eliminacion` | Quita la tarjeta |
+
+</details>
+
+<details>
 <summary><b>Migraciones</b></summary>
 
 Cada archivo `migraciones/NNNN_descripcion.sql` es una versión. Al arrancar, la API toma un
@@ -620,6 +642,36 @@ se configura con `CORREO_SMTP_HOST`, `CORREO_SMTP_PUERTO`, `CORREO_SMTP_USUARIO`
 En desarrollo, Mailpit (`pnpm services:up`) atrapa los correos y se ven en http://localhost:8025;
 sin host, el envío responde 503 `CORREO_NO_DISPONIBLE`. En producción sirve, por ejemplo, Amazon
 SES (puerto 587, STARTTLS y sus credenciales SMTP, con el dominio verificado).
+
+</details>
+
+<details>
+<summary><b>Sobres cifrados, proveedores y tarjeta</b></summary>
+
+**Sobres cifrados** (`core/sobre.py`). La tarjeta y los datos de los proveedores viajan cifrados
+dentro del cuerpo, además de HTTPS. El servidor tiene un par ECDH P-256 estable, derivado de
+`CLAVE_CIFRADO_DATOS`; el navegador crea un par efímero por operación (la privada no es extraíble)
+y de ECDH + HKDF-SHA256 sale una clave AES-256-GCM. El dato asociado ata el sobre a su propósito y
+a la cuenta, y el contenido lleva `emitido_en`: un sobre de otra cuenta, de otro propósito o de
+hace más de 5 minutos responde 400 `SOBRE_INVALIDO`. La respuesta vuelve sellada para la clave
+efímera que manda el navegador en `X-Clave-Sobre` (sin ella, 400 `CLAVE_SOBRE_REQUERIDA`).
+
+**Proveedores.** Razón social y RUC (11 dígitos, prefijo y dígito verificador de SUNAT), nombre
+comercial, contacto, teléfono, correo y dirección, y sus medios de pago: billetera (Yape o Plin, un
+celular de 9 dígitos) y cuenta bancaria (banco, tipo, moneda, número y CCI de 20 dígitos). Todo se
+guarda cifrado con AES-256-GCM y el contexto de su fila; el RUC se hace único por espacio y se busca
+por su huella HMAC. Hasta 200 activos; archivar uno deja de reconocerlo. La auditoría guarda solo el
+id y el nombre.
+
+**Reconocer al proveedor.** Al consultar un documento analizado, si el RUC del emisor que leyó la IA
+es el de un proveedor activo del espacio, `GET /documentos/{id}` lo devuelve en `proveedor`. Por
+ahora solo se reconoce: el pago directo con la tarjeta vendrá después.
+
+**Tarjeta de pagos.** Solo para pruebas: PCI DSS no permite guardar el código de seguridad de una
+tarjeta real. Número, titular y vencimiento van en un JSON cifrado y el código de seguridad en su
+propia columna con su propio contexto, que ninguna consulta para mostrar la tarjeta lee: solo se
+usará dentro del servidor al pagar. El número completo se revela con la contraseña (cada intento
+cuenta en `LIMITE_TARJETA`) y queda en la auditoría.
 
 </details>
 
