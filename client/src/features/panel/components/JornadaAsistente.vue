@@ -1,145 +1,190 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 
-import { cuandoVence } from '@/features/calendario/fechas'
+import { useSesionStore } from '@/features/acceso/stores/sesion'
 import InsigniaCategoria from '@/features/categorias/components/InsigniaCategoria.vue'
 import type { Categoria } from '@/features/categorias/types'
-import { formatearFecha, nombresLugares } from '@/features/deudas/catalogo'
+import { nombresLugares } from '@/features/deudas/catalogo'
 import { formatearSoles } from '@/features/reglas/importes'
 import BaseIcono from '@/shared/components/BaseIcono.vue'
 
-import type { Jornada } from '../types'
-import CifraPanel from './CifraPanel.vue'
+import { cuandoCorto, fechaCorta, paraHoy, sumar, urgencia } from '../cuotas'
+import type { CuotaPanel, Jornada } from '../types'
+import ReglaDelMes from './ReglaDelMes.vue'
 
-/** La jornada de la asistente: su trabajo pendiente y su siguiente pago. */
-defineProps<{
+/**
+ * La jornada de la asistente: lo que toca pagar hoy, en el orden en que conviene hacerlo, cada uno
+ * con su razón y su botón para dejar el comprobante; lo del resto del mes, en una lista corta.
+ */
+const props = defineProps<{
   jornada: Jornada
   hoy: string
   categoriaDe: (id: string | null) => Categoria | undefined
 }>()
 
-const primerNombre = (nombre: string) => nombre.split(' ')[0] ?? nombre
+const sesion = useSesionStore()
+const gerente = computed(() => props.jornada.gerente.split(' ')[0] ?? props.jornada.gerente)
+const listas = computed(() => paraHoy(props.jornada.cuotas, props.hoy, sesion.usuario?.id))
+
+type Motivo = { texto: string; clase: string; borde: string }
+
+function motivo(c: CuotaPanel): Motivo {
+  if (c.devuelta)
+    return {
+      texto: `${gerente.value} devolvió tu pago: «${c.devuelta}»`,
+      clase: 'text-aviso',
+      borde: 'border-aviso/70',
+    }
+  if (c.pedido && c.pedido.asistente_id === sesion.usuario?.id)
+    return {
+      texto: c.pedido.nota
+        ? `${gerente.value} te pidió pagarla: «${c.pedido.nota}»`
+        : `${gerente.value} te pidió pagarla`,
+      clase: 'text-acento',
+      borde: 'border-acento/60',
+    }
+  if (urgencia(c, props.hoy) === 'vencido')
+    return {
+      texto: cuandoCorto(c.vence_el, props.hoy).replace(/^v/, 'V'),
+      clase: 'text-error',
+      borde: 'border-error/50',
+    }
+  return { texto: 'Vence hoy', clase: 'text-acento', borde: 'border-borde' }
+}
+
+const destino = (c: CuotaPanel) => ({
+  name: 'registrar-pago',
+  query: { deuda: c.deuda_id, cuota: c.cuota },
+})
 </script>
 
 <template>
   <div class="flex flex-col gap-8">
-    <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-      <CifraPanel
-        etiqueta="Pagos por completar"
-        :valor="String(jornada.por_completar)"
-        :destino="{ name: 'pagos-por-completar' }"
-      />
-      <CifraPanel
-        etiqueta="Pagos devueltos"
-        :valor="String(jornada.devueltas)"
-        detalle="por volver a pagar"
-        :destino="{ name: 'pagos-por-completar' }"
-        :atencion="jornada.devueltas > 0"
-      />
-      <CifraPanel
-        :etiqueta="`En manos de ${primerNombre(jornada.gerente)}`"
-        :valor="String(jornada.en_manos_del_gerente)"
-        detalle="deudas, pagos y moras"
-        :destino="{ name: 'mis-registros' }"
-      />
-    </div>
+    <section aria-labelledby="titulo-hoy">
+      <div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="titulo-hoy" class="text-[17px] font-extrabold">Para hoy, en este orden</h2>
+        <span v-if="listas.hoy.length" class="text-[13px] font-extrabold text-secundario">
+          {{ formatearSoles(sumar(listas.hoy)) }}
+        </span>
+      </div>
+
+      <ol v-if="listas.hoy.length" class="flex flex-col gap-3">
+        <li
+          v-for="c in listas.hoy"
+          :key="`${c.deuda_id}-${c.cuota}`"
+          class="rounded-[16px] border-2 bg-white p-4 sm:p-5"
+          :class="motivo(c).borde"
+        >
+          <p class="text-[12px] font-bold" :class="motivo(c).clase">{{ motivo(c).texto }}</p>
+          <div class="mt-2 flex items-start gap-3">
+            <InsigniaCategoria
+              :icono="categoriaDe(c.categoria_id)?.icono ?? 'etiqueta'"
+              :color="categoriaDe(c.categoria_id)?.color ?? 'ciruela'"
+            />
+            <div class="min-w-0 flex-1">
+              <h3 class="text-[17px] leading-tight font-extrabold">{{ c.concepto }}</h3>
+              <p class="mt-0.5 text-[12px] text-secundario">
+                Se paga en {{ nombresLugares(c.lugares_pago).toLowerCase() }}
+                <template v-if="c.cuotas > 1">, cuota {{ c.cuota }} de {{ c.cuotas }}</template>
+              </p>
+            </div>
+            <strong class="shrink-0 text-[22px] leading-none font-extrabold tracking-[-0.02em]">
+              {{ formatearSoles(c.importe) }}
+            </strong>
+          </div>
+          <RouterLink
+            :to="destino(c)"
+            class="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-[9px] bg-acento px-4 text-[13px] font-bold text-white transition-colors duration-200 hover:bg-acento-hover sm:w-auto"
+          >
+            <BaseIcono nombre="check" class="size-4" />
+            {{ c.devuelta ? 'Volver a subir el comprobante' : 'Ya pagué, subir comprobante' }}
+          </RouterLink>
+        </li>
+      </ol>
+
+      <div
+        v-else
+        class="flex flex-col items-center rounded-[16px] border border-dashed border-borde bg-white px-6 py-10 text-center"
+      >
+        <span
+          aria-hidden="true"
+          class="grid size-14 place-items-center rounded-[16px] bg-exito-fondo text-exito"
+        >
+          <BaseIcono nombre="check" class="size-6" />
+        </span>
+        <p class="mt-4 text-[17px] font-extrabold">Nada que pagar hoy.</p>
+        <p class="mt-1 max-w-[44ch] text-[13px] text-secundario">
+          Si llega un recibo, regístralo. Lo del resto del mes está abajo.
+        </p>
+      </div>
+    </section>
+
+    <section v-if="listas.despues.length" aria-labelledby="titulo-despues">
+      <div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="titulo-despues" class="text-[15px] font-extrabold">Más adelante este mes</h2>
+        <span class="text-[13px] font-extrabold text-secundario">
+          {{ formatearSoles(sumar(listas.despues)) }}
+        </span>
+      </div>
+      <ul class="flex flex-col divide-y divide-borde rounded-[14px] border border-borde bg-white">
+        <li
+          v-for="c in listas.despues"
+          :key="`${c.deuda_id}-${c.cuota}`"
+          class="flex items-center gap-3 px-4 py-3"
+        >
+          <span class="w-14 shrink-0 text-[12px] font-bold text-secundario">
+            {{ fechaCorta(c.vence_el) }}
+          </span>
+          <span class="min-w-0 flex-1 truncate text-[13px] font-bold">{{ c.concepto }}</span>
+          <strong class="text-[13px]">{{ formatearSoles(c.importe) }}</strong>
+          <RouterLink
+            :to="destino(c)"
+            class="shrink-0 text-[12px] font-bold text-acento hover:underline"
+          >
+            Ya pagué
+          </RouterLink>
+        </li>
+      </ul>
+    </section>
 
     <section
-      v-if="jornada.siguiente"
-      aria-labelledby="titulo-siguiente"
-      class="animate-aparecer rounded-[16px] border bg-white p-5 sm:p-6"
-      :class="jornada.siguiente.pedido ? 'border-aviso/60' : 'border-borde'"
+      v-if="jornada.cuotas.length"
+      aria-label="El mes día por día"
+      class="rounded-[16px] border border-borde bg-white p-5"
     >
-      <p
-        class="inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-bold"
-        :class="
-          jornada.siguiente.pedido ? 'bg-aviso-fondo text-aviso' : 'bg-acento-suave text-acento'
-        "
-      >
-        <BaseIcono :nombre="jornada.siguiente.pedido ? 'reloj' : 'calendario'" class="size-3.5" />
-        {{
-          jornada.siguiente.pedido
-            ? `${primerNombre(jornada.gerente)} te pidió pagarla`
-            : 'Tu siguiente pago'
-        }}
+      <ReglaDelMes :cuotas="jornada.cuotas" :hoy="hoy" />
+    </section>
+
+    <section
+      class="flex flex-col gap-2 rounded-[14px] bg-white p-4 text-[13px] sm:flex-row sm:items-center sm:justify-between"
+    >
+      <p class="flex items-start gap-2">
+        <BaseIcono nombre="escudo" class="mt-0.5 size-4 shrink-0 text-acento" />
+        <span>
+          <template v-if="jornada.en_manos_del_gerente">
+            {{ jornada.en_manos_del_gerente }}
+            {{
+              jornada.en_manos_del_gerente === 1
+                ? 'registro tuyo espera'
+                : 'registros tuyos esperan'
+            }}
+            a {{ gerente }}.
+          </template>
+          <template v-else>Nada tuyo espera a {{ gerente }}.</template>
+          <template v-if="jornada.limite">
+            Lo que pase de {{ formatearSoles(jornada.limite) }} o sea de otro titular se paga cuando
+            lo autorice.
+          </template>
+        </span>
       </p>
-      <div class="mt-3 flex items-start gap-3">
-        <InsigniaCategoria
-          :icono="categoriaDe(jornada.siguiente.categoria_id)?.icono ?? 'etiqueta'"
-          :color="categoriaDe(jornada.siguiente.categoria_id)?.color ?? 'ciruela'"
-        />
-        <div class="min-w-0 flex-1">
-          <h2
-            id="titulo-siguiente"
-            class="text-[20px] leading-tight font-extrabold tracking-[-0.02em]"
-          >
-            {{ jornada.siguiente.concepto }}
-          </h2>
-          <p class="mt-1 text-[28px] font-extrabold tracking-[-0.03em]">
-            {{ formatearSoles(jornada.siguiente.importe) }}
-          </p>
-        </div>
-      </div>
-      <p v-if="jornada.siguiente.pedido?.nota" class="mt-3 text-[14px]">
-        «{{ jornada.siguiente.pedido.nota }}»
-      </p>
-      <p v-else class="mt-3 text-[13px] text-secundario">
-        Págala por tu canal habitual y deja el comprobante para que
-        {{ primerNombre(jornada.gerente) }} lo revise.
-      </p>
-      <dl class="mt-4 grid grid-cols-1 gap-2 text-[12px] sm:grid-cols-2">
-        <div>
-          <dt class="text-secundario">Vence</dt>
-          <dd class="font-bold" :class="jornada.siguiente.vence_el < hoy ? 'text-error' : ''">
-            {{ formatearFecha(jornada.siguiente.vence_el) }} ·
-            {{ cuandoVence(jornada.siguiente.vence_el, hoy) }}
-          </dd>
-        </div>
-        <div>
-          <dt class="text-secundario">Se paga en</dt>
-          <dd class="font-bold">{{ nombresLugares(jornada.siguiente.lugares_pago) }}</dd>
-        </div>
-      </dl>
       <RouterLink
-        :to="{
-          name: 'registrar-pago',
-          query: { deuda: jornada.siguiente.deuda_id, cuota: jornada.siguiente.cuota },
-        }"
-        class="mt-5 inline-flex min-h-11 items-center gap-2 rounded-[9px] bg-acento px-4 text-[13px] font-bold text-white transition-colors duration-200 hover:bg-acento-hover"
+        :to="{ name: 'mis-registros' }"
+        class="inline-flex shrink-0 items-center gap-1 font-bold text-acento hover:underline"
       >
-        Ya pagué · subir comprobante
+        Ver mis registros
         <BaseIcono nombre="derecha" class="size-4" />
       </RouterLink>
-    </section>
-
-    <section
-      v-else
-      class="flex flex-col items-center rounded-[16px] border border-dashed border-borde bg-white px-6 py-10 text-center"
-    >
-      <span
-        aria-hidden="true"
-        class="grid size-14 place-items-center rounded-[16px] bg-exito-fondo text-exito motion-safe:animate-flotar"
-      >
-        <BaseIcono nombre="check" class="size-6" />
-      </span>
-      <p class="mt-4 text-[18px] font-extrabold">Tu mesa está despejada.</p>
-      <p class="mt-1 max-w-[44ch] text-[13px] text-secundario">
-        No falta pagar ninguna cuota. Si llega un recibo, regístralo.
-      </p>
-    </section>
-
-    <section class="flex items-start gap-3 rounded-[14px] bg-fondo p-4 text-[13px]">
-      <BaseIcono nombre="escudo" class="mt-0.5 size-5 shrink-0 text-acento" />
-      <p>
-        <strong>La aprobación corresponde a {{ primerNombre(jornada.gerente) }}.</strong>
-        <template v-if="jornada.limite">
-          Si una deuda supera {{ formatearSoles(jornada.limite) }} o tiene otro titular, puedes
-          registrarla; se pagará cuando la autorice.
-        </template>
-        <template v-else>
-          Si una deuda tiene otro titular, puedes registrarla; se pagará cuando la autorice.
-        </template>
-      </p>
     </section>
   </div>
 </template>

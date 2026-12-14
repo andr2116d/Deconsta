@@ -3,9 +3,11 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 
 import { useSesionStore } from '@/features/acceso/stores/sesion'
-import { partesDia } from '@/features/calendario/fechas'
+import { mesDe, partesDia } from '@/features/calendario/fechas'
 import { useCategoriasStore } from '@/features/categorias/stores/categorias'
 import AvisosDispositivo from '@/features/notificaciones/components/AvisosDispositivo.vue'
+import { formatearSoles } from '@/features/reglas/importes'
+import AccionesReporte from '@/features/reportes/components/AccionesReporte.vue'
 import { useNotificacionesStore } from '@/features/notificaciones/stores/notificaciones'
 import { ErrorApi } from '@/shared/api/http'
 import BaseAviso from '@/shared/components/BaseAviso.vue'
@@ -14,6 +16,7 @@ import BaseIcono from '@/shared/components/BaseIcono.vue'
 
 import { consultarPanel } from '../api/panel'
 import JornadaAsistente from '../components/JornadaAsistente.vue'
+import { agrupar, paraHoy } from '../cuotas'
 import ResumenGerente from '../components/ResumenGerente.vue'
 import type { Panel } from '../types'
 
@@ -33,6 +36,50 @@ const fecha = computed(() => {
   return `${semana} ${fecha}`
 })
 const nombre = computed(() => sesion.usuario?.nombres.split(' ')[0] ?? '')
+/** El título dice en una frase lo más importante del día; la línea de abajo, el detalle. */
+const encabezado = computed(() => {
+  const p = panel.value
+  if (!p) return { titulo: '', detalle: '' }
+  if (p.resumen) {
+    const m = p.resumen.mes
+    const falta = Number(m.por_pagar) + Number(m.atrasado)
+    const vencido = Number(m.vencido) + Number(m.atrasado)
+    const hoy = agrupar(p.resumen.cuotas, p.hoy).find((g) => g.urgencia === 'hoy')?.total ?? 0
+    const decisiones = p.resumen.pendientes.length
+    const partes = [
+      vencido ? `${formatearSoles(vencido)} ya venció` : '',
+      hoy ? `${formatearSoles(hoy)} vence hoy` : '',
+    ].filter(Boolean)
+    const espera =
+      decisiones === 0
+        ? 'Nada espera tu decisión.'
+        : `${decisiones} ${decisiones === 1 ? 'cosa espera' : 'cosas esperan'} tu decisión.`
+    return {
+      titulo: falta ? `Falta pagar ${formatearSoles(falta)}.` : 'Todo lo del mes está pagado.',
+      detalle: [partes.length ? `${partes.join(' y ')}.` : '', espera]
+        .filter(Boolean)
+        .join(' ')
+        .replace(/^./, (l) => l.toUpperCase()),
+    }
+  }
+  if (p.jornada) {
+    const { hoy: lista } = paraHoy(p.jornada.cuotas, p.hoy, sesion.usuario?.id)
+    return {
+      titulo: lista.length
+        ? `${nombre.value}, hoy te ${lista.length === 1 ? 'toca 1 pago' : `tocan ${lista.length} pagos`}.`
+        : `${nombre.value}, hoy no te toca pagar nada.`,
+      detalle: '',
+    }
+  }
+  return { titulo: '', detalle: '' }
+})
+const mesActual = computed(() => (panel.value ? mesDe(panel.value.hoy) : ''))
+
+function sesionTerminada() {
+  sesion.olvidar()
+  void router.replace({ name: 'inicio-sesion' })
+}
+
 const categoriaDe = (id: string | null) =>
   categorias.categorias?.find((c) => c.id === id) ?? undefined
 
@@ -74,21 +121,17 @@ watch(
           tabindex="-1"
           class="text-[26px] leading-tight font-extrabold tracking-[-0.03em] focus:outline-none sm:text-[32px]"
         >
-          {{
-            sesion.usuario?.rol === 'gerente'
-              ? 'Lo que necesita tu decisión.'
-              : `${nombre}, esto sigue en tu jornada.`
-          }}
+          {{ encabezado.titulo || '\u00a0' }}
         </h1>
+        <p v-if="encabezado.detalle" class="mt-1 text-[14px] text-secundario">
+          {{ encabezado.detalle }}
+        </p>
       </div>
-      <RouterLink
-        v-if="sesion.usuario?.rol === 'gerente'"
-        :to="{ name: 'historial' }"
-        class="inline-flex items-center gap-1 text-[13px] font-bold text-acento hover:underline"
-      >
-        Ver todos los movimientos
-        <BaseIcono nombre="derecha" class="size-4" />
-      </RouterLink>
+      <AccionesReporte
+        v-if="sesion.usuario?.rol === 'gerente' && mesActual"
+        :mes="mesActual"
+        @sesion-terminada="sesionTerminada"
+      />
       <RouterLink
         v-else
         :to="{ name: 'registrar-deuda' }"
