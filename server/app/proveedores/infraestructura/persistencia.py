@@ -1,0 +1,329 @@
+"""Proveedores y tarjeta en Postgres. Cada dato va cifrado con el contexto de su fila y su campo;
+el RUC se busca por su huella HMAC."""
+
+import json
+from datetime import datetime
+from types import TracebackType
+from typing import Any, Self
+from uuid import UUID
+
+from sqlalchemy import Connection, Engine, Row, text
+
+from app.acceso.infraestructura.cifrado import CifradorDatos
+from app.acceso.infraestructura.persistencia import RegistroAuditoriaSql
+from app.proveedores.dominio.modelos import (
+    Billetera,
+    CuentaBancaria,
+    DatosProveedor,
+    DatosTarjeta,
+    Moneda,
+    PagoBilletera,
+    Proveedor,
+    ProveedorDetectado,
+    TarjetaGuardada,
+    TipoCuenta,
+    huella_ruc,
+    marca_de,
+)
+
+COLUMNAS = (
+    "id, gerente_id, datos_cifrados, ruc_cifrado, billetera_cifrada, cuenta_cifrada,"
+    " creado_en, actualizado_en, archivado_en"
+)
+
+
+def contexto(campo: str, fila: UUID) -> str:
+    return f"proveedor.{campo}:{fila}"
+
+
+def contexto_tarjeta(campo: str, gerente_id: UUID) -> str:
+    return f"tarjeta_pago.{campo}:{gerente_id}"
+
+
+class RepositorioProveedoresSql:
+    def __init__(self, conexion: Connection, cifrador: CifradorDatos) -> None:
+        self._conexion = conexion
+        self._cifrador = cifrador
+
+    def _cifrar(self, valor: object, campo: str, fila: UUID) -> bytes:
+        return self._cifrador.cifrar(json.dumps(valor, ensure_ascii=False), contexto(campo, fila))
+
+    def _descifrar(self, valor: bytes | None, campo: str, fila: UUID) -> Any:
+        return json.loads(self._cifrador.descifrar(valor, contexto(campo, fila))) if valor else None
+
+    def _proveedor(self, fila: Row[Any]) -> Proveedor:
+        datos = self._descifrar(fila.datos_cifrados, "datos", fila.id)
+        billetera = self._descifrar(fila.billetera_cifrada, "billetera", fila.id)
+        cuenta = self._descifrar(fila.cuenta_cifrada, "cuenta", fila.id)
+        return Proveedor(
+            id=fila.id,
+            gerente_id=fila.gerente_id,
+            datos=DatosProveedor(
+                razon_social=datos["razon_social"],
+                ruc=self._descifrar(fila.ruc_cifrado, "ruc", fila.id),
+                nombre_comercial=datos.get("nombre_comercial"),
+                contacto=datos.get("contacto"),
+                telefono=datos.get("telefono"),
+                correo=datos.get("correo"),
+                direccion=datos.get("direccion"),
+                billetera=PagoBilletera(Billetera(billetera["tipo"]), billetera["numero"])
+                if billetera
+                else None,
+                cuenta=CuentaBancaria(
+                    cuenta["banco"],
+                    TipoCuenta(cuenta["tipo"]),
+                    Moneda(cuenta["moneda"]),
+                    cuenta["numero"],
+                    cuenta.get("cci"),
+                )
+                if cuenta
+                else None,
+            ),
+            creado_en=fila.creado_en,
+            actualizado_en=fila.actualizado_en,
+            archivado_en=fila.archivado_en,
+        )
+
+    def _columnas(self, proveedor: Proveedor) -> dict[str, object]:
+        d, fila = proveedor.datos, proveedor.id
+        return {
+            "datos": self._cifrar(
+                {
+                    "razon_social": d.razon_social,
+                    "nombre_comercial": d.nombre_comercial,
+                    "contacto": d.contacto,
+                    "telefono": d.telefono,
+                    "correo": d.correo,
+                    "direccion": d.direccion,
+                },
+                "datos",
+                fila,
+            ),
+            "ruc": self._cifrar(d.ruc, "ruc", fila),
+            "billetera": self._cifrar(
+                {"tipo": d.billetera.tipo.value, "numero": d.billetera.numero}, "billetera", fila
+            )
+            if d.billetera
+            else None,
+            "cuenta": self._cifrar(
+                {
+                    "banco": d.cuenta.banco,
+                    "tipo": d.cuenta.tipo.value,
+                    "moneda": d.cuenta.moneda.value,
+                    "numero": d.cuenta.numero,
+                    "cci": d.cuenta.cci,
+                },
+                "cuenta",
+                fila,
+            )
+            if d.cuenta
+            else None,
+        }
+
+    def bloquear_espacio(self, gerente_id: UUID) -> bool:
+        fila = self._conexion.execute(
+            text("SELECT id FROM usuario WHERE id = :id AND rol = 'gerente' FOR UPDATE"),
+            {"id": gerente_id},
+        ).first()
+        return fila is not None
+
+    def del_espacio(self, gerente_id: UUID, *, incluir_archivados: bool) -> list[Proveedor]:
+        filtro = "" if incluir_archivados else " AND archivado_en IS NULL"
+        filas = self._conexion.execute(
+            text(f"SELECT {COLUMNAS} FROM proveedor WHERE gerente_id = :gerente_id{filtro}"),
+            {"gerente_id": gerente_id},
+        ).all()
+        proveedores = [self._proveedor(f) for f in filas]
+        # Ordenados por nombre ya descifrados: la base no puede ordenar lo cifrado.
+        return sorted(proveedores, key=lambda p: p.nombre.casefold())
+
+    def por_id(self, gerente_id: UUID, proveedor_id: UUID) -> Proveedor | None:
+        fila = self._conexion.execute(
+            text(f"SELECT {COLUMNAS} FROM proveedor WHERE gerente_id = :gerente_id AND id = :id"),
+            {"gerente_id": gerente_id, "id": proveedor_id},
+        ).first()
+        return self._proveedor(fila) if fila else None
+
+    def por_ruc(self, gerente_id: UUID, huella: bytes) -> Proveedor | None:
+        fila = self._conexion.execute(
+            text(
+                f"SELECT {COLUMNAS} FROM proveedor"
+                " WHERE gerente_id = :gerente_id AND ruc_huella = :huella"
+            ),
+            {"gerente_id": gerente_id, "huella": huella},
+        ).first()
+        return self._proveedor(fila) if fila else None
+
+    def contar_activos(self, gerente_id: UUID) -> int:
+        return int(
+            self._conexion.execute(
+                text(
+                    "SELECT count(*) FROM proveedor"
+                    " WHERE gerente_id = :gerente_id AND archivado_en IS NULL"
+                ),
+                {"gerente_id": gerente_id},
+            ).scalar_one()
+        )
+
+    def agregar(self, proveedor: Proveedor, creado_por: UUID, huella: bytes) -> None:
+        self._conexion.execute(
+            text(
+                "INSERT INTO proveedor (id, gerente_id, datos_cifrados, ruc_cifrado, ruc_huella,"
+                " billetera_cifrada, cuenta_cifrada, creado_por, creado_en, actualizado_en)"
+                " VALUES (:id, :gerente_id, :datos, :ruc, :huella, :billetera, :cuenta,"
+                " :creado_por, :creado_en, :creado_en)"
+            ),
+            {
+                "id": proveedor.id,
+                "gerente_id": proveedor.gerente_id,
+                "huella": huella,
+                "creado_por": creado_por,
+                "creado_en": proveedor.creado_en,
+                **self._columnas(proveedor),
+            },
+        )
+
+    def guardar(self, proveedor: Proveedor, huella: bytes) -> None:
+        self._conexion.execute(
+            text(
+                "UPDATE proveedor SET datos_cifrados = :datos, ruc_cifrado = :ruc,"
+                " ruc_huella = :huella, billetera_cifrada = :billetera, cuenta_cifrada = :cuenta,"
+                " archivado_en = :archivado_en WHERE id = :id AND gerente_id = :gerente_id"
+            ),
+            {
+                "id": proveedor.id,
+                "gerente_id": proveedor.gerente_id,
+                "huella": huella,
+                "archivado_en": proveedor.archivado_en,
+                **self._columnas(proveedor),
+            },
+        )
+
+    def archivar(self, gerente_id: UUID, proveedor_id: UUID, ahora: datetime) -> None:
+        self._conexion.execute(
+            text(
+                "UPDATE proveedor SET archivado_en = :ahora"
+                " WHERE id = :id AND gerente_id = :gerente_id AND archivado_en IS NULL"
+            ),
+            {"id": proveedor_id, "gerente_id": gerente_id, "ahora": ahora},
+        )
+
+
+class RepositorioTarjetasSql:
+    def __init__(self, conexion: Connection, cifrador: CifradorDatos) -> None:
+        self._conexion = conexion
+        self._cifrador = cifrador
+
+    def _datos(self, gerente_id: UUID) -> dict[str, Any] | None:
+        fila = self._conexion.execute(
+            text(
+                "SELECT datos_cifrados, registrada_en FROM tarjeta_pago"
+                " WHERE gerente_id = :gerente_id"
+            ),
+            {"gerente_id": gerente_id},
+        ).first()
+        if fila is None:
+            return None
+        datos: dict[str, Any] = json.loads(
+            self._cifrador.descifrar(fila.datos_cifrados, contexto_tarjeta("datos", gerente_id))
+        )
+        datos["registrada_en"] = fila.registrada_en
+        return datos
+
+    def de(self, gerente_id: UUID) -> TarjetaGuardada | None:
+        datos = self._datos(gerente_id)
+        if datos is None:
+            return None
+        numero = str(datos["numero"])
+        return TarjetaGuardada(
+            marca=marca_de(numero),
+            ultimos=numero[-4:],
+            titular=datos["titular"],
+            vence_mes=int(datos["vence_mes"]),
+            vence_anio=int(datos["vence_anio"]),
+            registrada_en=datos["registrada_en"],
+        )
+
+    def numero(self, gerente_id: UUID) -> str | None:
+        datos = self._datos(gerente_id)
+        return str(datos["numero"]) if datos else None
+
+    def guardar(self, gerente_id: UUID, tarjeta: DatosTarjeta, ahora: datetime) -> None:
+        datos = json.dumps(
+            {
+                "numero": tarjeta.numero,
+                "titular": tarjeta.titular,
+                "vence_mes": tarjeta.vence_mes,
+                "vence_anio": tarjeta.vence_anio,
+            }
+        )
+        self._conexion.execute(
+            text(
+                "INSERT INTO tarjeta_pago (gerente_id, datos_cifrados, cvv_cifrado, registrada_en)"
+                " VALUES (:gerente_id, :datos, :cvv, :ahora)"
+                " ON CONFLICT (gerente_id) DO UPDATE SET datos_cifrados = excluded.datos_cifrados,"
+                " cvv_cifrado = excluded.cvv_cifrado, registrada_en = excluded.registrada_en"
+            ),
+            {
+                "gerente_id": gerente_id,
+                "datos": self._cifrador.cifrar(datos, contexto_tarjeta("datos", gerente_id)),
+                # Contexto propio: ninguna lectura de la tarjeta para mostrarla puede abrirlo.
+                "cvv": self._cifrador.cifrar(tarjeta.cvv, contexto_tarjeta("cvv", gerente_id)),
+                "ahora": ahora,
+            },
+        )
+
+    def eliminar(self, gerente_id: UUID) -> bool:
+        resultado = self._conexion.execute(
+            text("DELETE FROM tarjeta_pago WHERE gerente_id = :gerente_id"),
+            {"gerente_id": gerente_id},
+        )
+        return bool(resultado.rowcount)
+
+
+class UnidadProveedoresSql:
+    def __init__(self, motor: Engine, cifrador: CifradorDatos) -> None:
+        self._motor = motor
+        self._cifrador = cifrador
+
+    def __enter__(self) -> Self:
+        self._conexion = self._motor.connect()
+        self._transaccion = self._conexion.begin()
+        self.proveedores = RepositorioProveedoresSql(self._conexion, self._cifrador)
+        self.tarjetas = RepositorioTarjetasSql(self._conexion, self._cifrador)
+        self.auditoria = RegistroAuditoriaSql(self._conexion)
+        return self
+
+    def __exit__(
+        self,
+        tipo: type[BaseException] | None,
+        error: BaseException | None,
+        traza: TracebackType | None,
+    ) -> None:
+        try:
+            if tipo is None:
+                self._transaccion.commit()
+            else:
+                self._transaccion.rollback()
+        finally:
+            self._conexion.close()
+
+
+class BuscadorProveedoresSql:
+    """Reconoce al proveedor por el RUC del emisor de un documento, sin descifrar los demás."""
+
+    def __init__(self, motor: Engine, cifrador: CifradorDatos) -> None:
+        self._motor = motor
+        self._cifrador = cifrador
+
+    def detectar(self, gerente_id: UUID, ruc: str | None) -> ProveedorDetectado | None:
+        if not ruc:
+            return None
+        huella = self._cifrador.huella(huella_ruc(ruc))
+        with self._motor.connect() as conexion:
+            proveedor = RepositorioProveedoresSql(conexion, self._cifrador).por_ruc(
+                gerente_id, huella
+            )
+        if proveedor is None or proveedor.archivado_en is not None:
+            return None
+        return ProveedorDetectado(proveedor.id, proveedor.nombre, proveedor.datos.ruc)

@@ -52,6 +52,7 @@ from app.categorias.aplicacion.categorias import (
 from app.categorias.infraestructura.persistencia import UnidadCategoriasSql
 from app.core.config import Settings
 from app.core.database import crear_motor
+from app.core.sobre import Sobres
 from app.correo.smtp import EnviadorSmtp
 from app.deudas.aplicacion.deudas import (
     AnularDeuda,
@@ -117,6 +118,23 @@ from app.pagos.infraestructura.cola_celery import ColaComprobantesCelery
 from app.pagos.infraestructura.persistencia import UnidadPagosSql
 from app.panel.aplicacion.panel import ConsultarPanel
 from app.panel.infraestructura.persistencia import UnidadPanelSql
+from app.proveedores.aplicacion.proveedores import (
+    ArchivarProveedor,
+    ConsultarProveedor,
+    EditarProveedor,
+    ListarProveedores,
+    RegistrarProveedor,
+)
+from app.proveedores.aplicacion.tarjeta import (
+    ConsultarTarjeta,
+    EliminarTarjeta,
+    RegistrarTarjeta,
+    RevelarTarjeta,
+)
+from app.proveedores.infraestructura.persistencia import (
+    BuscadorProveedoresSql,
+    UnidadProveedoresSql,
+)
 from app.reglas.aplicacion.reglas import (
     AgregarTitular,
     CambiarLimite,
@@ -210,6 +228,16 @@ class Contenedor:
     evaluar_documento: EvaluarDocumento
     componentes: Componentes
     subir_documento: SubirDocumento
+    sobres: Sobres
+    listar_proveedores: ListarProveedores
+    consultar_proveedor: ConsultarProveedor
+    registrar_proveedor: RegistrarProveedor
+    editar_proveedor: EditarProveedor
+    archivar_proveedor: ArchivarProveedor
+    consultar_tarjeta: ConsultarTarjeta
+    registrar_tarjeta: RegistrarTarjeta
+    revelar_tarjeta: RevelarTarjeta
+    eliminar_tarjeta: EliminarTarjeta
     consultar_documento: ConsultarDocumento
     leer_contenido: LeerContenido
     listar_bloqueos: ListarBloqueos
@@ -316,6 +344,24 @@ class Contenedor:
         )
 
         documentos = (componentes.unidad, reloj, componentes.publicador)
+        unidad_proveedores = lambda: UnidadProveedoresSql(motor, cifrador)  # noqa: E731
+        proveedores = (
+            unidad_proveedores,
+            cifrador,
+            limitador,
+            Limite(
+                "gestion_proveedores",
+                config.limite_gestion_proveedores,
+                config.ventana_gestion_proveedores_segundos,
+            ),
+            reloj,
+        )
+        tarjeta = (
+            unidad_proveedores,
+            limitador,
+            Limite("tarjeta_pagos", config.limite_tarjeta, config.ventana_tarjeta_segundos),
+            reloj,
+        )
         deudas = (
             lambda: UnidadDeudasSql(motor, cifrador),
             reloj,
@@ -404,7 +450,19 @@ class Contenedor:
                     config.ventana_subida_documentos_segundos,
                 ),
             ),
-            consultar_documento=ConsultarDocumento(*documentos),
+            consultar_documento=ConsultarDocumento(
+                *documentos, proveedores=BuscadorProveedoresSql(motor, cifrador)
+            ),
+            sobres=Sobres(config.clave_cifrado),
+            listar_proveedores=ListarProveedores(*proveedores),
+            consultar_proveedor=ConsultarProveedor(*proveedores),
+            registrar_proveedor=RegistrarProveedor(*proveedores),
+            editar_proveedor=EditarProveedor(*proveedores),
+            archivar_proveedor=ArchivarProveedor(*proveedores),
+            consultar_tarjeta=ConsultarTarjeta(*tarjeta),
+            registrar_tarjeta=RegistrarTarjeta(*tarjeta),
+            revelar_tarjeta=RevelarTarjeta(*tarjeta, contrasenas),
+            eliminar_tarjeta=EliminarTarjeta(*tarjeta),
             leer_contenido=LeerContenido(*documentos, almacen=componentes.almacen),
             listar_bloqueos=ListarBloqueos(*documentos),
             levantar_bloqueo=LevantarBloqueo(*documentos),

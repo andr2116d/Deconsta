@@ -90,6 +90,27 @@ const filas = computed(() => {
 </script>
 
 <template>
+  <section
+    v-if="documento?.proveedor"
+    aria-label="Proveedor reconocido"
+    class="mb-4 flex items-start gap-3 rounded-[14px] border border-exito/30 bg-exito-fondo p-4"
+  >
+    <span
+      aria-hidden="true"
+      class="grid size-10 shrink-0 place-items-center rounded-[11px] bg-white text-exito"
+    >
+      <BaseIcono nombre="proveedor" class="size-5" />
+    </span>
+    <div class="min-w-0">
+      <p class="text-[12px] font-bold text-exito">Factura de un proveedor registrado</p>
+      <strong class="block truncate text-[15px] font-extrabold">
+        {{ documento.proveedor.nombre }}
+      </strong>
+      <small class="block text-[12px] text-secundario tabular-nums">
+        RUC {{ documento.proveedor.ruc }}. Lo reconocimos por el RUC del emisor.
+      </small>
+    </div>
+  </section>
   <section aria-labelledby="titulo-comprobaciones">
     <h2 id="titulo-comprobaciones" class="text-[14px] font-extrabold">Lo que comprobamos</h2>
     <p class="mt-1 mb-2 text-[12px] text-secundario">

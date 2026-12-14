@@ -69,6 +69,8 @@ from app.documentos.dominio.puertos import (
 from app.notificaciones.aplicacion.notificaciones import Avisos
 from app.notificaciones.dominio.modelos import TipoNotificacion, nueva_notificacion
 from app.notificaciones.dominio.puertos import PublicadorAvisos
+from app.proveedores.dominio.modelos import ProveedorDetectado
+from app.proveedores.dominio.puertos import BuscadorProveedores
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +80,8 @@ class DocumentoConsultado:
     documento: Documento
     # Deuda que ya usa este documento, si resultó repetido.
     repetido_de: DeudaDelDocumento | None
+    # El proveedor registrado cuyo RUC es el del emisor del documento.
+    proveedor: ProveedorDetectado | None = None
 
 
 def huella_archivo(huellero: Huellero, contenido: bytes) -> bytes:
@@ -403,6 +407,17 @@ class MarcarAnalisisFallido(_OperacionDocumentos):
 
 
 class ConsultarDocumento(_OperacionDocumentos):
+    def __init__(
+        self,
+        unidad: FabricaUnidadDocumentos,
+        reloj: Reloj,
+        publicador: PublicadorAvisos,
+        *,
+        proveedores: BuscadorProveedores | None = None,
+    ) -> None:
+        super().__init__(unidad, reloj, publicador)
+        self._proveedores = proveedores
+
     def ejecutar(self, sesion: SesionActiva, documento_id: UUID) -> DocumentoConsultado:
         with self._unidad() as uow:
             documento = self._visible(uow, sesion, documento_id)
@@ -411,7 +426,13 @@ class ConsultarDocumento(_OperacionDocumentos):
                 if documento.repetido_de
                 else None
             )
-            return DocumentoConsultado(documento, repetido)
+        datos = documento.analisis.datos if documento.analisis else None
+        proveedor = (
+            self._proveedores.detectar(documento.gerente_id, datos.emisor_ruc)
+            if self._proveedores and datos
+            else None
+        )
+        return DocumentoConsultado(documento, repetido, proveedor)
 
 
 @dataclass(frozen=True)

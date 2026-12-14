@@ -88,6 +88,12 @@ class DeudaDelDocumentoSalida(BaseModel):
         return cls(id=deuda.id, concepto=deuda.concepto, registrada_en=deuda.registrada_en)
 
 
+class ProveedorDetectadoSalida(BaseModel):
+    id: UUID
+    nombre: str
+    ruc: str
+
+
 class DocumentoSalida(BaseModel):
     id: UUID
     estado: EstadoDocumento
@@ -102,6 +108,8 @@ class DocumentoSalida(BaseModel):
     propuesta: PropuestaSalida | None
     repetido_de: DeudaDelDocumentoSalida | None
     deuda_id: UUID | None
+    # El proveedor registrado que emitió el documento, reconocido por su RUC.
+    proveedor: ProveedorDetectadoSalida | None = None
 
     @classmethod
     def desde(
@@ -128,7 +136,11 @@ class DocumentoSalida(BaseModel):
 
     @classmethod
     def consultado(cls, consulta: DocumentoConsultado) -> "DocumentoSalida":
-        return cls.desde(consulta.documento, consulta.repetido_de)
+        salida = cls.desde(consulta.documento, consulta.repetido_de)
+        if consulta.proveedor:
+            p = consulta.proveedor
+            salida.proveedor = ProveedorDetectadoSalida(id=p.id, nombre=p.nombre, ruc=p.ruc)
+        return salida
 
 
 class BloqueoSalida(BaseModel):
