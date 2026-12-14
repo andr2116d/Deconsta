@@ -16,3 +16,13 @@ class ErrorReporte(Exception):
 class MesInvalido(ErrorReporte):
     codigo = "DATOS_INVALIDOS"
     mensaje = "Elige un mes válido."
+
+
+class DestinatariosInvalidos(ErrorReporte):
+    codigo = "DATOS_INVALIDOS"
+    mensaje = "Revisa los correos a los que quieres enviar el reporte."
+
+
+class CorreoNoDisponible(ErrorReporte):
+    codigo = "CORREO_NO_DISPONIBLE"
+    mensaje = "No pudimos enviar el correo ahora. Descarga el PDF o inténtalo en unos minutos."

@@ -52,6 +52,7 @@ from app.categorias.aplicacion.categorias import (
 from app.categorias.infraestructura.persistencia import UnidadCategoriasSql
 from app.core.config import Settings
 from app.core.database import crear_motor
+from app.correo.smtp import EnviadorSmtp
 from app.deudas.aplicacion.deudas import (
     AnularDeuda,
     AutorizarDeuda,
@@ -125,7 +126,9 @@ from app.reglas.aplicacion.reglas import (
     QuitarTitular,
 )
 from app.reglas.infraestructura.persistencia import UnidadReglasSql
+from app.reportes.aplicacion.correo import EnviarReporteMes
 from app.reportes.aplicacion.reportes import ConsultarReporteMes, ConsultarSerieMensual
+from app.reportes.infraestructura.pdf import nombre_archivo, pdf_del_reporte
 from app.reportes.infraestructura.persistencia import UnidadReportesSql
 
 
@@ -251,6 +254,7 @@ class Contenedor:
     consultar_panel: ConsultarPanel
     consultar_serie_mensual: ConsultarSerieMensual
     consultar_reporte_mes: ConsultarReporteMes
+    enviar_reporte_mes: EnviarReporteMes
 
     @classmethod
     def crear(
@@ -450,6 +454,28 @@ class Contenedor:
             consultar_panel=ConsultarPanel(lambda: UnidadPanelSql(motor, cifrador), reloj, zona),
             consultar_serie_mensual=ConsultarSerieMensual(reportes, reloj, zona),
             consultar_reporte_mes=ConsultarReporteMes(reportes, reloj, zona),
+            enviar_reporte_mes=EnviarReporteMes(
+                ConsultarReporteMes(reportes, reloj, zona),
+                reportes,
+                EnviadorSmtp(
+                    config.correo_smtp_host,
+                    config.correo_smtp_puerto,
+                    config.correo_smtp_usuario,
+                    clave_smtp.get_secret_value()
+                    if (clave_smtp := config.correo_smtp_clave)
+                    else None,
+                    config.correo_smtp_seguridad,
+                    config.correo_remitente,
+                ),
+                limitador,
+                Limite(
+                    "envio_reportes",
+                    config.limite_envio_reportes,
+                    config.ventana_envio_reportes_segundos,
+                ),
+                lambda reporte: pdf_del_reporte(reporte, reloj(), zona),
+                lambda reporte: nombre_archivo(reporte.resumen.mes),
+            ),
         )
 
     def cerrar(self) -> None:
