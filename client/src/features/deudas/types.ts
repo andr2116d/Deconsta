@@ -1,4 +1,5 @@
 import type { TipoDocumentoTitular } from '@/features/reglas/types'
+import type { ProveedorDetectado } from '@/features/proveedores/types'
 
 export type EstadoDocumento =
   'analizando' | 'listo' | 'ilegible' | 'repetido' | 'rechazado' | 'no_es_deuda' | 'fallido'
@@ -83,6 +84,8 @@ export interface Documento {
   propuesta: Propuesta | null
   repetido_de: DeudaDelDocumento | null
   deuda_id: string | null
+  /** El proveedor registrado que emitió el documento, reconocido por su RUC. */
+  proveedor?: ProveedorDetectado | null
 }
 
 export interface Cuota {

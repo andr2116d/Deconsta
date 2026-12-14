@@ -1,0 +1,338 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, reactive, ref, useId } from 'vue'
+import { useRouter } from 'vue-router'
+
+import { useSesionStore } from '@/features/acceso/stores/sesion'
+import TarjetaCuenta from '@/features/cuenta/components/TarjetaCuenta.vue'
+import { ErrorApi } from '@/shared/api/http'
+import BaseAviso from '@/shared/components/BaseAviso.vue'
+import BaseBoton from '@/shared/components/BaseBoton.vue'
+import BaseCampo from '@/shared/components/BaseCampo.vue'
+import BaseDialogo from '@/shared/components/BaseDialogo.vue'
+import BaseIcono from '@/shared/components/BaseIcono.vue'
+
+import {
+  consultarTarjeta,
+  eliminarTarjeta,
+  registrarTarjeta,
+  revelarTarjeta,
+} from '../api/proveedores'
+import SelloCifrado from '../components/SelloCifrado.vue'
+import { MARCAS, numeroTarjeta, vence } from '../formato'
+import type { TarjetaGuardada } from '../types'
+
+/**
+ * La tarjeta con la que el gerente pagará a sus proveedores. Se muestra la marca, los últimos
+ * cuatro dígitos, el titular y el vencimiento; el número completo, solo tras escribir la
+ * contraseña y por unos segundos. El código de seguridad nunca se muestra.
+ */
+const router = useRouter()
+const sesion = useSesionStore()
+
+const SEGUNDOS_VISIBLE = 30
+const tarjeta = ref<TarjetaGuardada | null>(null)
+const cargada = ref(false)
+const editando = ref(false)
+const fallo = ref<string | null>(null)
+const exito = ref<string | null>(null)
+
+const datos = reactive({ numero: '', titular: '', vence: '', cvv: '' })
+const errores = ref<Record<string, string>>({})
+const enviando = ref(false)
+
+const pidiendoClave = ref(false)
+const contrasena = ref('')
+const errorClave = ref<string | null>(null)
+const revelando = ref(false)
+const numero = ref<string | null>(null)
+const restante = ref(0)
+let reloj: ReturnType<typeof setInterval> | undefined
+
+const quitando = ref(false)
+const confirmarQuitar = ref(false)
+const idClave = useId()
+
+const mostrarFormulario = computed(() => cargada.value && (!tarjeta.value || editando.value))
+
+function salir(error: unknown): boolean {
+  if (error instanceof ErrorApi && error.codigo === 'NO_AUTENTICADO') {
+    sesion.olvidar()
+    void router.replace({ name: 'inicio-sesion' })
+    return true
+  }
+  return false
+}
+
+async function cargar() {
+  try {
+    tarjeta.value = (await consultarTarjeta()).tarjeta
+    cargada.value = true
+  } catch (error) {
+    if (!salir(error)) fallo.value = 'No pudimos cargar tu tarjeta. Revisa tu conexión.'
+  }
+}
+
+function formatearNumero(valor: string) {
+  datos.numero = numeroTarjeta(valor).slice(0, 23)
+}
+
+function formatearVence(valor: string) {
+  const digitos = valor.replace(/\D/g, '').slice(0, 4)
+  datos.vence = digitos.length > 2 ? `${digitos.slice(0, 2)}/${digitos.slice(2)}` : digitos
+}
+
+async function guardar() {
+  if (enviando.value) return
+  enviando.value = true
+  errores.value = {}
+  fallo.value = null
+  const [mes = '', anio = ''] = datos.vence.split('/')
+  try {
+    const respuesta = await registrarTarjeta({
+      numero: datos.numero.replace(/\D/g, ''),
+      titular: datos.titular,
+      vence_mes: mes,
+      vence_anio: anio,
+      cvv: datos.cvv,
+    })
+    tarjeta.value = respuesta.tarjeta
+    editando.value = false
+    Object.assign(datos, { numero: '', titular: '', vence: '', cvv: '' })
+    exito.value = 'Tarjeta guardada. El código de seguridad no se volverá a mostrar.'
+  } catch (error) {
+    if (salir(error)) return
+    if (error instanceof ErrorApi && Object.keys(error.campos).length) errores.value = error.campos
+    else fallo.value = error instanceof ErrorApi ? error.message : 'No pudimos guardar la tarjeta.'
+  } finally {
+    // El código de seguridad no se queda en la memoria del formulario.
+    datos.cvv = ''
+    enviando.value = false
+  }
+}
+
+function ocultar() {
+  numero.value = null
+  restante.value = 0
+  clearInterval(reloj)
+}
+
+async function revelar() {
+  revelando.value = true
+  errorClave.value = null
+  try {
+    numero.value = (await revelarTarjeta(contrasena.value)).numero
+    pidiendoClave.value = false
+    restante.value = SEGUNDOS_VISIBLE
+    clearInterval(reloj)
+    reloj = setInterval(() => {
+      restante.value -= 1
+      if (restante.value <= 0) ocultar()
+    }, 1000)
+  } catch (error) {
+    if (salir(error)) return
+    errorClave.value = error instanceof ErrorApi ? error.message : 'No pudimos mostrar el número.'
+  } finally {
+    contrasena.value = ''
+    revelando.value = false
+  }
+}
+
+async function quitar() {
+  quitando.value = true
+  try {
+    await eliminarTarjeta()
+    tarjeta.value = null
+    confirmarQuitar.value = false
+    ocultar()
+    exito.value = 'Quitaste la tarjeta. Sus datos se borraron.'
+  } catch (error) {
+    if (!salir(error)) fallo.value = error instanceof ErrorApi ? error.message : 'No se pudo.'
+  } finally {
+    quitando.value = false
+  }
+}
+
+onMounted(cargar)
+onBeforeUnmount(ocultar)
+</script>
+
+<template>
+  <div class="flex flex-col gap-6">
+    <TarjetaCuenta
+      titulo="Tarjeta de pagos"
+      descripcion="Con esta tarjeta pagarás a tus proveedores desde Deconsta."
+      :cargando="!cargada && !fallo"
+    >
+      <div class="flex flex-col gap-4">
+        <BaseAviso tono="aviso" titulo="Solo para pruebas">
+          Usa una tarjeta de prueba, como 4111 1111 1111 1111. Guardar el código de seguridad no
+          está permitido con tarjetas reales.
+        </BaseAviso>
+        <SelloCifrado
+          texto="La tarjeta viaja cifrada desde tu navegador y se guarda cifrada. El código de seguridad se guarda aparte y nunca se muestra."
+        />
+        <BaseAviso v-if="fallo" tono="error">{{ fallo }}</BaseAviso>
+        <BaseAviso v-if="exito" tono="exito">{{ exito }}</BaseAviso>
+
+        <div
+          v-if="tarjeta && !editando"
+          class="flex flex-col gap-5 lg:flex-row lg:items-center lg:gap-8"
+        >
+          <div
+            class="relative flex aspect-[1.586] w-full max-w-[340px] flex-col justify-between overflow-hidden rounded-[18px] bg-ciruela p-5 text-white shadow-[0_18px_40px_#6b304f40]"
+          >
+            <span
+              aria-hidden="true"
+              class="absolute -top-16 -right-12 size-48 rounded-full bg-white/10"
+            />
+            <div class="relative flex items-center justify-between">
+              <span class="text-[13px] font-extrabold tracking-wide">Deconsta</span>
+              <span class="text-[13px] font-extrabold">{{ MARCAS[tarjeta.marca] }}</span>
+            </div>
+            <p
+              class="relative text-[17px] font-extrabold tracking-[0.08em] whitespace-nowrap tabular-nums sm:text-[19px]"
+              :aria-label="numero ? `Número ${numero}` : `Tarjeta terminada en ${tarjeta.ultimos}`"
+            >
+              {{ numero ? numeroTarjeta(numero) : `•••• •••• •••• ${tarjeta.ultimos}` }}
+            </p>
+            <div class="relative flex items-end justify-between text-[12px]">
+              <span>
+                <span class="block text-[10px] text-white/70">Titular</span>
+                <strong class="font-bold uppercase">{{ tarjeta.titular }}</strong>
+              </span>
+              <span class="text-right">
+                <span class="block text-[10px] text-white/70">Vence</span>
+                <strong class="font-bold tabular-nums">{{ vence(tarjeta) }}</strong>
+              </span>
+            </div>
+          </div>
+
+          <div class="flex flex-col items-start gap-2">
+            <p v-if="numero" class="text-[12px] font-bold text-aviso" role="status">
+              El número se ocultará en {{ restante }} s.
+            </p>
+            <BaseBoton
+              v-if="!numero"
+              variante="secundario"
+              @click="((pidiendoClave = true), (errorClave = null))"
+            >
+              <BaseIcono nombre="ojo" class="size-4" />
+              Ver el número completo
+            </BaseBoton>
+            <BaseBoton v-else variante="secundario" @click="ocultar">
+              <BaseIcono nombre="candado" class="size-4" />
+              Ocultar el número
+            </BaseBoton>
+            <BaseBoton variante="secundario" @click="((editando = true), (exito = null))">
+              <BaseIcono nombre="lapiz" class="size-4" />
+              Reemplazar la tarjeta
+            </BaseBoton>
+            <BaseBoton variante="discreto" @click="confirmarQuitar = true">
+              <BaseIcono nombre="cerrar" class="size-4" />
+              Quitar la tarjeta
+            </BaseBoton>
+          </div>
+        </div>
+
+        <form
+          v-if="mostrarFormulario"
+          novalidate
+          class="grid max-w-[520px] gap-x-4 sm:grid-cols-2"
+          autocomplete="off"
+          @submit.prevent="guardar"
+        >
+          <BaseCampo
+            :model-value="datos.numero"
+            etiqueta="Número de la tarjeta"
+            modo-entrada="numeric"
+            autocompletar="cc-number"
+            :maximo="23"
+            :error="errores.numero"
+            class="sm:col-span-2"
+            @update:model-value="formatearNumero"
+          />
+          <BaseCampo
+            v-model="datos.titular"
+            etiqueta="Titular, como aparece en la tarjeta"
+            autocompletar="cc-name"
+            :maximo="80"
+            :error="errores.titular"
+            class="sm:col-span-2"
+          />
+          <BaseCampo
+            :model-value="datos.vence"
+            etiqueta="Vence (MM/AA)"
+            modo-entrada="numeric"
+            autocompletar="cc-exp"
+            :maximo="5"
+            :error="errores.vence"
+            @update:model-value="formatearVence"
+          />
+          <BaseCampo
+            v-model="datos.cvv"
+            etiqueta="Código de seguridad"
+            tipo="password"
+            modo-entrada="numeric"
+            autocompletar="cc-csc"
+            :maximo="4"
+            :error="errores.cvv"
+            ayuda="Los 3 o 4 dígitos del reverso. No se volverá a mostrar."
+          />
+          <div class="flex flex-col-reverse gap-2 sm:col-span-2 sm:flex-row sm:justify-end">
+            <BaseBoton v-if="tarjeta" variante="discreto" @click="editando = false">
+              Cancelar
+            </BaseBoton>
+            <BaseBoton tipo="submit" :cargando="enviando">
+              <BaseIcono nombre="candado" class="size-4" />
+              Guardar tarjeta cifrada
+            </BaseBoton>
+          </div>
+        </form>
+      </div>
+    </TarjetaCuenta>
+
+    <BaseDialogo
+      :abierto="pidiendoClave"
+      titulo="Confirma que eres tú"
+      @cerrar="((pidiendoClave = false), (contrasena = ''))"
+    >
+      <template #icono><BaseIcono nombre="candado" class="size-5" /></template>
+      <p class="mt-3 text-[13px] text-secundario">
+        Escribe tu contraseña para ver el número completo por {{ SEGUNDOS_VISIBLE }} segundos.
+      </p>
+      <form class="mt-4" novalidate @submit.prevent="revelar">
+        <label :for="idClave" class="text-[12px] font-bold">Contraseña</label>
+        <input
+          :id="idClave"
+          v-model="contrasena"
+          type="password"
+          autocomplete="current-password"
+          :aria-invalid="errorClave ? 'true' : undefined"
+          class="mt-1.5 min-h-11 w-full rounded-[7px] border bg-white px-3 text-[14px]"
+          :class="errorClave ? 'border-error' : 'border-control hover:border-tinta'"
+        />
+        <p v-if="errorClave" class="mt-1 text-[12px] text-error">{{ errorClave }}</p>
+        <div class="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <BaseBoton variante="discreto" @click="pidiendoClave = false">Cancelar</BaseBoton>
+          <BaseBoton tipo="submit" :cargando="revelando">Ver el número</BaseBoton>
+        </div>
+      </form>
+    </BaseDialogo>
+
+    <BaseDialogo
+      :abierto="confirmarQuitar"
+      titulo="¿Quitar la tarjeta?"
+      @cerrar="confirmarQuitar = false"
+    >
+      <template #icono><BaseIcono nombre="alerta" class="size-5" /></template>
+      <p class="mt-3 text-[13px] text-secundario">
+        Se borran su número, su vencimiento y su código de seguridad. Para pagar a tus proveedores
+        tendrás que registrar otra.
+      </p>
+      <div class="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <BaseBoton variante="discreto" @click="confirmarQuitar = false">Cancelar</BaseBoton>
+        <BaseBoton :cargando="quitando" @click="quitar">Quitar la tarjeta</BaseBoton>
+      </div>
+    </BaseDialogo>
+  </div>
+</template>
