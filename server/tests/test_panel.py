@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -49,8 +51,18 @@ def test_el_resumen_del_gerente_trae_lo_que_espera_su_decision(
         ("verificar_pago", pagada_["id"], "Lucía Vega"),
         ("autorizar_deuda", por_autorizar["id"], "Lucía Vega"),
     }
-    [proxima] = resumen["proximas"]
-    assert (proxima["deuda_id"], proxima["pedido"]) == (por_pagar["id"], None)
+    [cuota] = resumen["cuotas"]
+    assert (cuota["deuda_id"], cuota["pedido"], cuota["devuelta"]) == (por_pagar["id"], None, None)
+    # El pago por verificar cuenta en el mes aunque no esté confirmado; nada se pagó ni venció.
+    assert resumen["mes"] == {
+        "total": str(Decimal(cuota["importe"]) + Decimal(pagada_["pago"]["importe"])),
+        "pagado": "0",
+        "por_verificar": pagada_["pago"]["importe"],
+        "por_pagar": cuota["importe"],
+        "vencido": "0",
+        "atrasado": "0",
+        "cuotas_atrasadas": 0,
+    }
 
 
 def test_la_jornada_de_la_asistente_empieza_por_lo_que_le_pidieron(
@@ -60,7 +72,7 @@ def test_la_jornada_de_la_asistente_empieza_por_lo_que_le_pidieron(
 ) -> None:
     _, por_pagar, _ = escenario(asistente, gerente)
     sin_pedido = asistente.get(PANEL).json()["jornada"]
-    assert sin_pedido["siguiente"]["pedido"] is None
+    assert [c["pedido"] for c in sin_pedido["cuotas"]] == [None]
     gerente.post(
         f"{PAGOS}/pedidos",
         json={
@@ -78,10 +90,11 @@ def test_la_jornada_de_la_asistente_empieza_por_lo_que_le_pidieron(
     # Lo suyo que espera al gerente: la deuda por autorizar y el pago por verificar.
     assert (jornada["por_completar"], jornada["en_manos_del_gerente"]) == (1, 2)
     assert (jornada["gerente"], jornada["limite"]) == ("Valentina Ramos", "100.00")
-    siguiente = jornada["siguiente"]
-    assert (siguiente["deuda_id"], siguiente["pedido"]["nota"]) == (
+    [cuota] = jornada["cuotas"]
+    assert (cuota["deuda_id"], cuota["pedido"]["nota"], cuota["pedido"]["asistente"]) == (
         por_pagar["id"],
         "Antes del corte.",
+        "Lucía Vega",
     )
 
 
@@ -89,3 +102,20 @@ def test_el_panel_exige_sesion(cliente: TestClient) -> None:
     respuesta = cliente.get(PANEL)
 
     assert (respuesta.status_code, respuesta.json()["code"]) == (401, "NO_AUTENTICADO")
+
+
+def test_la_jornada_muestra_el_motivo_de_un_pago_devuelto(
+    asistente: TestClient,
+    gerente: TestClient,
+) -> None:
+    pagada_, _, _ = escenario(asistente, gerente)
+    respuesta = gerente.post(
+        f"{PAGOS}/{pagada_['pago']['id']}/devolucion",
+        json={"motivo": "El voucher es de otra cuenta."},
+    )
+    assert respuesta.status_code == 200, respuesta.json()
+
+    cuotas = asistente.get(PANEL).json()["jornada"]["cuotas"]
+
+    [devuelta] = [c for c in cuotas if c["deuda_id"] == pagada_["id"]]
+    assert devuelta["devuelta"] == "El voucher es de otra cuenta."

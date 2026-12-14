@@ -5,7 +5,7 @@ from typing import Protocol, Self
 from uuid import UUID
 
 from app.documentos.dominio.puertos import RepositorioCuentas
-from app.panel.dominio.modelos import CuotaProxima, Pendiente
+from app.panel.dominio.modelos import CifrasMes, CuotaProxima, Pendiente
 
 
 class RepositorioPanel(Protocol):
@@ -21,12 +21,13 @@ class RepositorioPanel(Protocol):
     def pendientes(self, gerente_id: UUID) -> list[Pendiente]: ...
 
     def proximas(self, gerente_id: UUID, limite: int, hasta: date) -> list[CuotaProxima]:
-        """Las cuotas por pagar que vencen antes, hasta `hasta`, con su pedido pendiente si lo
-        hay."""
+        """Las cuotas por pagar que vencen antes, hasta `hasta`, con su pedido pendiente y el
+        motivo con que se devolvió su último pago, si los hay."""
         ...
 
-    def pedidas_a(self, asistente_id: UUID) -> list[CuotaProxima]:
-        """Las cuotas que el gerente pidió pagar a la asistente y siguen por pagar."""
+    def cifras_mes(self, gerente_id: UUID, desde: date, hasta: date, hoy: date) -> CifrasMes:
+        """Las cifras de las cuotas que vencen entre `desde` y `hasta`, y lo que sigue sin
+        pagarse de antes de `desde`."""
         ...
 
     def devueltas(self, gerente_id: UUID) -> int: ...

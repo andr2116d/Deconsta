@@ -14,7 +14,8 @@ from app.core.fechas import fin_de_mes
 from app.panel.dominio.modelos import PanelAsistente, PanelGerente
 from app.panel.dominio.puertos import UnidadPanel
 
-PROXIMAS = 4
+# Cuántas cuotas por pagar lista el panel: de sobra para un mes de un hogar o un negocio pequeño.
+CUOTAS_PANEL = 100
 
 
 @dataclass(frozen=True)
@@ -46,25 +47,24 @@ class ConsultarPanel:
                 pendientes = sorted(
                     panel.pendientes(gerente_id), key=lambda p: (p.vence_el, p.desde)
                 )
-                proximas = panel.proximas(gerente_id, PROXIMAS, hasta)
+                lista = panel.proximas(gerente_id, CUOTAS_PANEL, hasta)
+                mes = panel.cifras_mes(gerente_id, hoy.replace(day=1), hasta, hoy)
                 resumen = PanelGerente(
-                    por_pagar, cuotas, vencidas, pagado, pagos, pendientes, proximas
+                    por_pagar, cuotas, vencidas, pagado, pagos, pendientes, lista, mes
                 )
-                ids = {p.por for p in pendientes} | {c.pedido_a for c in proximas if c.pedido_a}
+                ids = {p.por for p in pendientes} | {c.pedido_a for c in lista if c.pedido_a}
                 jornada = None
             else:
                 _, cuotas, _ = panel.por_pagar(gerente_id, hoy, hasta)
-                pedidas = panel.pedidas_a(usuario.id)
-                proxima = panel.proximas(gerente_id, 1, hasta)
-                siguiente = pedidas[0] if pedidas else next(iter(proxima), None)
+                lista = panel.proximas(gerente_id, CUOTAS_PANEL, hasta)
                 jornada = PanelAsistente(
                     cuotas,
                     panel.devueltas(gerente_id),
                     panel.en_espera_de(usuario.id),
-                    siguiente,
+                    lista,
                     panel.limite(gerente_id),
                 )
-                ids = {gerente_id}
+                ids = {gerente_id} | {c.pedido_a for c in lista if c.pedido_a}
                 resumen = None
             nombres = {}
             for cuenta_id in ids:

@@ -105,10 +105,43 @@ def test_el_pdf_trae_las_cifras_y_cada_cuota() -> None:
 def test_un_mes_largo_repite_la_cabecera_y_numera_las_paginas() -> None:
     contenido = pdf_del_reporte(reporte(CUOTAS * 8), datetime.now(UTC), ZoneInfo("America/Lima"))
     paginas, leido = texto(contenido)
-    assert paginas == 2
-    assert "Página 2 de 2" in leido and "Total del mes" in leido
+    assert paginas > 1
+    assert f"Página {paginas} de {paginas}" in leido and "Qué falta pagar" in leido
 
 
 def test_un_mes_sin_cuotas_lo_dice() -> None:
     _, leido = texto(pdf_del_reporte(reporte([]), datetime.now(UTC), ZoneInfo("America/Lima")))
-    assert "No hay cuotas registradas que venzan en diciembre 2026." in leido
+    assert "En diciembre no vence ninguna cuota." in leido
+    assert "Qué falta pagar" not in leido
+
+
+def test_el_pdf_lo_cuenta_en_una_frase_y_separa_lo_que_falta_de_lo_pagado() -> None:
+    atrasada = cuota("Mantenimiento", "320.00", 1, EstadoCuotaReporte.VENCIDA)
+    atrasada = CuotaReporte(**{**atrasada.__dict__, "vence_el": date(2026, 11, 18)})
+    anterior = ResumenMes.de(date(2026, 11, 1), [atrasada])
+    con_todo = ReporteMes(
+        date(2026, 12, 9),
+        ResumenMes.de(MES, CUOTAS),
+        CUOTAS,
+        {LUCIA: "Lucía Vega"},
+        "Valentina",
+        [atrasada],
+        anterior,
+    )
+    _, leido = texto(pdf_del_reporte(con_todo, datetime.now(UTC), ZoneInfo("America/Lima")))
+    plano = " ".join(leido.replace("\xa0", " ").split())
+    for esperado in (
+        "En diciembre vencen S/ 1,623.70 en 4 cuotas.",
+        "Se pagó S/ 244.70, el 15%; de eso, S/ 62.30 espera la verificación del gerente.",
+        "Falta pagar S/ 1,379.00, de lo que S/ 129.00 ya está vencido.",
+        "Además siguen sin pagarse S/ 320.00 de meses anteriores.",
+        "Qué falta pagar",
+        "Vencida hace 4 días",
+        "Vence en 6 días",
+        "Sigue sin pagarse de meses anteriores",
+        "Vencida hace 21 días",
+        "Qué se pagó",
+        "por Lucía Vega",
+        "Comparado con noviembre",
+    ):
+        assert esperado in plano, esperado

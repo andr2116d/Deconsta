@@ -66,6 +66,11 @@ class ConsultarReporteMes(_OperacionReportes):
         gerente_id = espacio_de(sesion)
         with self._unidad() as uow:
             cuotas = uow.reportes.cuotas_entre(gerente_id, mes, fin_de_mes(mes), hoy)
+            atrasadas = uow.reportes.sin_pagar_antes(gerente_id, mes, hoy)
+            previo = sumar_meses(mes, -1)
+            anterior = ResumenMes.de(
+                previo, uow.reportes.cuotas_entre(gerente_id, previo, fin_de_mes(previo), hoy)
+            )
             nombres = {}
             for cuenta_id in {c.pagado_por for c in cuotas if c.pagado_por} | {gerente_id}:
                 ficha = uow.cuentas.ficha(cuenta_id)
@@ -74,4 +79,12 @@ class ConsultarReporteMes(_OperacionReportes):
                     if ficha
                     else "Cuenta eliminada"
                 )
-        return ReporteMes(hoy, ResumenMes.de(mes, cuotas), cuotas, nombres, nombres[gerente_id])
+        return ReporteMes(
+            hoy,
+            ResumenMes.de(mes, cuotas),
+            cuotas,
+            nombres,
+            nombres[gerente_id],
+            atrasadas,
+            anterior,
+        )
