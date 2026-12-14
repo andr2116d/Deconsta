@@ -155,10 +155,11 @@ describe('ReporteMesView', () => {
     const filas = vista.findAll('tbody tr').map((f) => f.text())
     expect(filas[0]).toContain('Luz de la casa')
     expect(filas[0]).toContain('Pagada')
-    expect(filas[0]).toContain('Pagó Lucía Vega')
+    expect(filas[0]).toContain('por Lucía Vega')
     expect(filas[1]).toContain('cuota 2 de 6')
     expect(filas[1]).toContain('Pendiente')
-    expect(vista.get('[role="progressbar"]').attributes('aria-valuenow')).toBe('78')
+    expect(vista.text()).toContain('78%')
+    expect(vista.get('nav[aria-label="Ruta"]').text()).toContain('Reportes')
     // Diciembre es el mes en curso: no hay un mes siguiente que revisar.
     expect(vista.find('a[aria-label="Ver Enero de 2027"]').exists()).toBe(false)
 
@@ -169,6 +170,25 @@ describe('ReporteMesView', () => {
     expect(crear).toHaveBeenCalled()
     expect(clics).toHaveBeenCalled()
     clics.mockRestore()
+  })
+
+  it('busca y filtra las cuotas, y cambia de mes desde el selector', async () => {
+    simularApi({ '/reportes/mensual/2026-12': () => respuesta(200, REPORTE) })
+    const { vista, router } = await montar('/reportes/2026-12')
+
+    await vista.get('input[type="search"]').setValue('lúz')
+    expect(vista.findAll('tbody tr').map((f) => f.text())).toHaveLength(1)
+    await vista.get('input[type="search"]').setValue('')
+
+    const pendientes = vista.findAll('button').find((b) => b.text().startsWith('Pendiente'))!
+    await pendientes.trigger('click')
+    expect(pendientes.attributes('aria-pressed')).toBe('true')
+    expect(vista.findAll('tbody tr').every((f) => f.text().includes('Pendiente'))).toBe(true)
+    expect(vista.text()).toMatch(/Mostrando \d+ de \d+ cuotas/)
+
+    await vista.get('select').setValue('2026-11')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/reportes/2026-11')
   })
 
   it('un mes mal escrito no pide nada y lo explica', async () => {
