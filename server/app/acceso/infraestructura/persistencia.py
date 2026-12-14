@@ -351,6 +351,17 @@ class RepositorioSesionesSql:
         ).one_or_none()
         return _sesion(fila) if fila else None
 
+    def vigentes_de(self, usuario_id: UUID, ahora: datetime) -> list[Sesion]:
+        filas = self._conexion.execute(
+            text(
+                f"SELECT {COLUMNAS_SESION} FROM sesion"
+                " WHERE usuario_id = :usuario_id AND revocada_en IS NULL AND expira_en > :ahora"
+                " ORDER BY usada_en DESC"
+            ),
+            {"usuario_id": usuario_id, "ahora": ahora},
+        ).all()
+        return [_sesion(f) for f in filas]
+
     def renovar(self, sesion_id: UUID, ahora: datetime, expira_en: datetime) -> None:
         self._conexion.execute(
             text(

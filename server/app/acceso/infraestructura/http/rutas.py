@@ -9,6 +9,7 @@ Con un paso pendiente, las rutas de trabajo responden 403 INCORPORACION_PENDIENT
 """
 
 from typing import Any
+from uuid import UUID
 
 from fastapi import APIRouter, Request, Response, status
 
@@ -27,6 +28,8 @@ from app.acceso.infraestructura.http.esquemas import (
     EspacioSalida,
     IngresoEntrada,
     IngresoSalida,
+    SesionAbiertaSalida,
+    SesionesCerradasSalida,
     SesionSalida,
     UsuarioSalida,
 )
@@ -82,6 +85,30 @@ def cerrar_sesion(request: Request, response: Response, contenedor: ContenedorDe
     config = contenedor.config
     contenedor.cerrar_sesion.ejecutar(request.cookies.get(config.cookie_sesion_nombre))
     borrar_cookie_sesion(response, config)
+
+
+@router.get("/auth/sesiones", responses=ERRORES)
+def sesiones(sesion: SesionDep, contenedor: ContenedorDep) -> list[SesionAbiertaSalida]:
+    """Dónde está abierta la sesión de la cuenta; la de este dispositivo va primero."""
+    return [SesionAbiertaSalida.desde(s) for s in contenedor.consultar_sesiones.ejecutar(sesion)]
+
+
+@router.post(
+    "/auth/sesiones/{sesion_id}/cierre", status_code=status.HTTP_204_NO_CONTENT, responses=ERRORES
+)
+def cerrar_sesion_de(
+    sesion_id: UUID, sesion: SesionDep, response: Response, contenedor: ContenedorDep
+) -> None:
+    """Cierra la sesión de un dispositivo de la cuenta. Si es la de este, equivale a salir."""
+    contenedor.cerrar_sesiones.una(sesion, sesion_id)
+    if sesion_id == sesion.sesion_id:
+        borrar_cookie_sesion(response, contenedor.config)
+
+
+@router.post("/auth/sesiones/cierre", responses=ERRORES)
+def cerrar_otras_sesiones(sesion: SesionDep, contenedor: ContenedorDep) -> SesionesCerradasSalida:
+    """Cierra la sesión en todos los demás dispositivos; la de este sigue abierta."""
+    return SesionesCerradasSalida(cerradas=contenedor.cerrar_sesiones.las_demas(sesion))
 
 
 @router.post("/auth/contrasena", responses=ERRORES)

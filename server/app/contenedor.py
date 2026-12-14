@@ -10,6 +10,8 @@ from sqlalchemy import Engine
 from app.acceso.aplicacion.autenticar import (
     Autenticar,
     CerrarSesion,
+    CerrarSesiones,
+    ConsultarSesiones,
 )
 from app.acceso.aplicacion.cambiar_contrasena import CambiarContrasena
 from app.acceso.aplicacion.crear_cuenta import CrearCuenta
@@ -175,6 +177,8 @@ class Contenedor:
     iniciar_sesion: IniciarSesion
     autenticar: Autenticar
     cerrar_sesion: CerrarSesion
+    consultar_sesiones: ConsultarSesiones
+    cerrar_sesiones: CerrarSesiones
     cambiar_contrasena: CambiarContrasena
     desbloquear_asistente: DesbloquearAsistente
     crear_cuenta: CrearCuenta
@@ -350,6 +354,8 @@ class Contenedor:
             ),
             autenticar=Autenticar(unidad, reloj, duracion_sesion),
             cerrar_sesion=CerrarSesion(unidad, reloj),
+            consultar_sesiones=ConsultarSesiones(unidad, reloj),
+            cerrar_sesiones=CerrarSesiones(unidad, reloj),
             cambiar_contrasena=CambiarContrasena(unidad, contrasenas, limitador, limites, reloj),
             crear_cuenta=CrearCuenta(unidad, contrasenas, reloj),
             consultar_documentos=ConsultarDocumentos(unidad, reloj),

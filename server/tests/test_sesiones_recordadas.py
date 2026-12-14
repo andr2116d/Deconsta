@@ -1,8 +1,11 @@
 """Sesiones que se recuerdan («Mantener la sesión iniciada»): duran 90 días desde el último uso y
-cada uso las renueva; las demás vencen a las 8 horas del ingreso y no sobreviven al navegador."""
+cada uso las renueva; las demás vencen a las 8 horas del ingreso y no sobreviven al navegador.
+La cuenta ve dónde tiene la sesión abierta y puede cerrarla desde otro dispositivo; el dispositivo
+cuya sesión se cierra deja de recibir avisos."""
 
 import re
 from datetime import timedelta
+from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
@@ -158,3 +161,64 @@ def test_la_sesion_recordada_vencida_pide_ingresar(cliente: TestClient, equipo: 
         vence_en=timedelta(seconds=-1),
     )
     assert gerente.get("/api/v1/auth/me").json()["code"] == "NO_AUTENTICADO"
+
+
+def test_lista_los_dispositivos_con_el_actual_primero(cliente: TestClient, equipo: Equipo) -> None:
+    ingresar(cliente, equipo.gerente, agente=EDGE_WINDOWS)
+    ingresar(cliente, equipo.gerente, agente=SAFARI_IPHONE, recordar=False)
+    mac = ingresar(cliente, equipo.gerente)
+    # Las sesiones de otras cuentas no aparecen.
+    ingresar(cliente, equipo.asistente)
+
+    sesiones = mac.get(SESIONES).json()
+
+    assert [(s["navegador"], s["actual"], s["recordar"]) for s in sesiones] == [
+        ("Chrome en macOS", True, True),
+        ("Safari en iPhone", False, False),
+        ("Edge en Windows", False, True),
+    ]
+
+
+def test_cierra_la_sesion_de_otro_dispositivo(cliente: TestClient, equipo: Equipo) -> None:
+    windows = ingresar(cliente, equipo.gerente, agente=EDGE_WINDOWS)
+    mac = ingresar(cliente, equipo.gerente)
+    asistente = ingresar(cliente, equipo.asistente)
+    [_, otra] = mac.get(SESIONES).json()
+    [de_la_asistente] = asistente.get(SESIONES).json()
+
+    # Una sesión de otra cuenta o inexistente responde igual: no se encontró.
+    for ajena in (de_la_asistente["id"], str(uuid4())):
+        respuesta = mac.post(f"{SESIONES}/{ajena}/cierre")
+        assert (respuesta.status_code, respuesta.json()["code"]) == (404, "SESION_NO_ENCONTRADA")
+    assert asistente.get("/api/v1/auth/me").status_code == 200
+
+    assert mac.post(f"{SESIONES}/{otra['id']}/cierre").status_code == 204
+
+    assert windows.get("/api/v1/auth/me").json()["code"] == "NO_AUTENTICADO"
+    assert mac.get("/api/v1/auth/me").status_code == 200
+    [(motivo,)] = consultar(
+        base_de(cliente),
+        "SELECT motivo_revocacion FROM sesion WHERE id = %s",
+        otra["id"],
+    )
+    assert motivo == "cierre_remoto"
+
+
+def test_cerrar_la_propia_desde_la_lista_es_salir(cliente: TestClient, equipo: Equipo) -> None:
+    mac = ingresar(cliente, equipo.gerente)
+    [propia] = mac.get(SESIONES).json()
+    respuesta = mac.post(f"{SESIONES}/{propia['id']}/cierre")
+    assert respuesta.status_code == 204
+    assert 'deconsta_sesion=""' in respuesta.headers["set-cookie"]
+    assert mac.get("/api/v1/auth/me").status_code == 401
+
+
+def test_cierra_todas_las_demas(cliente: TestClient, equipo: Equipo) -> None:
+    otras = [ingresar(cliente, equipo.gerente, agente=a) for a in (EDGE_WINDOWS, SAFARI_IPHONE)]
+    mac = ingresar(cliente, equipo.gerente)
+
+    assert mac.post(f"{SESIONES}/cierre").json() == {"cerradas": 2}
+
+    assert all(o.get("/api/v1/auth/me").status_code == 401 for o in otras)
+    assert [s["actual"] for s in mac.get(SESIONES).json()] == [True]
+    assert mac.post(f"{SESIONES}/cierre").json() == {"cerradas": 0}

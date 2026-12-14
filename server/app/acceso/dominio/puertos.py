@@ -63,6 +63,10 @@ class RepositorioSesiones(Protocol):
 
     def vigente(self, token_huella: bytes, ahora: datetime) -> Sesion | None: ...
 
+    def vigentes_de(self, usuario_id: UUID, ahora: datetime) -> list[Sesion]:
+        """Las sesiones abiertas de la cuenta, la usada más recientemente primero."""
+        ...
+
     def renovar(self, sesion_id: UUID, ahora: datetime, expira_en: datetime) -> None:
         """Anota el uso y, si expira_en es posterior, extiende el plazo."""
         ...

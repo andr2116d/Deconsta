@@ -3,13 +3,14 @@ from datetime import datetime
 from uuid import UUID
 
 from app.acceso.aplicacion.pasos import pasos_de
-from app.acceso.dominio.errores import NoAutenticado
+from app.acceso.dominio.errores import NoAutenticado, SesionNoEncontrada
 from app.acceso.dominio.incorporacion import PasoPendiente
 from app.acceso.dominio.modelos import (
     RENOVAR_SESION_CADA,
     Accion,
     DuracionSesion,
     EventoAuditoria,
+    Sesion,
     Usuario,
     huella_token,
 )
@@ -78,3 +79,68 @@ class CerrarSesion:
                     Accion.CIERRE_SESION, actor_id=sesion.usuario_id, cuenta_id=sesion.usuario_id
                 )
             )
+
+
+@dataclass(frozen=True)
+class SesionAbierta:
+    sesion: Sesion
+    actual: bool
+
+
+class ConsultarSesiones:
+    """Dónde tiene la cuenta su sesión abierta, para cerrar la de un dispositivo que ya no usa."""
+
+    def __init__(self, unidad: FabricaUnidadDeTrabajo, reloj: Reloj) -> None:
+        self._unidad = unidad
+        self._reloj = reloj
+
+    def ejecutar(self, activa: SesionActiva) -> list[SesionAbierta]:
+        with self._unidad() as uow:
+            sesiones = uow.sesiones.vigentes_de(activa.usuario.id, self._reloj())
+        # La de este dispositivo va primero.
+        return sorted(
+            (SesionAbierta(s, s.id == activa.sesion_id) for s in sesiones),
+            key=lambda abierta: not abierta.actual,
+        )
+
+
+class CerrarSesiones:
+    """Cierra la sesión de otro dispositivo de la cuenta, o todas menos la de este."""
+
+    def __init__(self, unidad: FabricaUnidadDeTrabajo, reloj: Reloj) -> None:
+        self._unidad = unidad
+        self._reloj = reloj
+
+    def una(self, activa: SesionActiva, sesion_id: UUID) -> None:
+        with self._unidad() as uow:
+            ahora = self._reloj()
+            abiertas = {s.id for s in uow.sesiones.vigentes_de(activa.usuario.id, ahora)}
+            # La de otra cuenta responde igual que una inexistente.
+            if sesion_id not in abiertas:
+                raise SesionNoEncontrada()
+            uow.sesiones.revocar(sesion_id, ahora, "cierre_remoto")
+            uow.auditoria.registrar(
+                EventoAuditoria(
+                    Accion.CIERRE_SESION,
+                    actor_id=activa.usuario.id,
+                    cuenta_id=activa.usuario.id,
+                    detalle={"sesion_id": str(sesion_id), "desde_otro_dispositivo": True},
+                )
+            )
+
+    def las_demas(self, activa: SesionActiva) -> int:
+        with self._unidad() as uow:
+            ahora = self._reloj()
+            cerradas = uow.sesiones.revocar_de_usuario(
+                activa.usuario.id, ahora, "cierre_remoto", excepto=activa.sesion_id
+            )
+            if cerradas:
+                uow.auditoria.registrar(
+                    EventoAuditoria(
+                        Accion.CIERRE_SESION,
+                        actor_id=activa.usuario.id,
+                        cuenta_id=activa.usuario.id,
+                        detalle={"cerradas": cerradas, "desde_otro_dispositivo": True},
+                    )
+                )
+        return cerradas
