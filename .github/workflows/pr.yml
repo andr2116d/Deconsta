@@ -154,9 +154,13 @@ jobs:
               if (/\.(ts|vue|js)$/.test(a.filename) && depuracion.test(agregadas)) errores.push(`${a.filename} tiene console.log o debugger.`);
             }
 
-            const comparacion = await github.rest.repos.compareCommitsWithBasehead({ owner, repo, basehead: `${pr.head.sha}...${destino}` });
-            if (comparacion.data.ahead_by > 0) errores.push(`La rama está desactualizada: ${destino} tiene ${comparacion.data.ahead_by} commit(s) nuevos. Ejecuta git merge origin/${destino} y vuelve a hacer push.`);
+            // Si la PR ya se fusionó cuando corre la revisión, su destino contiene su propio merge:
+            // compararla con él la haría ver desactualizada sin que falte nada.
             let datos = (await github.rest.pulls.get({ owner, repo, pull_number: pr.number })).data;
+            if (!datos.merged) {
+              const comparacion = await github.rest.repos.compareCommitsWithBasehead({ owner, repo, basehead: `${pr.head.sha}...${destino}` });
+              if (comparacion.data.ahead_by > 0) errores.push(`La rama está desactualizada: ${destino} tiene ${comparacion.data.ahead_by} commit(s) nuevos. Ejecuta git merge origin/${destino} y vuelve a hacer push.`);
+            }
             if (datos.mergeable === null) {
               await new Promise(r => setTimeout(r, 5000));
               datos = (await github.rest.pulls.get({ owner, repo, pull_number: pr.number })).data;
