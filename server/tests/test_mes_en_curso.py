@@ -49,7 +49,7 @@ def test_por_pagar_y_el_panel_muestran_el_mes_en_curso_y_lo_atrasado(gerente: Te
         2,
         1,
     )
-    assert [p["concepto"] for p in resumen["proximas"]] == ["Agua atrasada", "Luz del mes"]
+    assert [p["concepto"] for p in resumen["cuotas"]] == ["Agua atrasada", "Luz del mes"]
 
 
 def test_el_calendario_y_el_historial_no_muestran_lo_ya_pagado(

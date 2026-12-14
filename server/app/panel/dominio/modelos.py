@@ -1,11 +1,14 @@
 """El panel de inicio de cada rol, calculado en el backend.
 
-Gerente («Resumen»): cuánto falta pagar, lo pagado en el mes, la bandeja de lo que espera su
-decisión (deudas por autorizar o por revisar, pagos por verificar y moras por aprobar), de la más
-próxima a vencer a la más lejana, y los próximos pagos para pedir que los paguen.
+Gerente («Resumen»): las cifras del mes en curso (lo pagado, lo que espera verificación, lo que
+falta y lo vencido) y lo atrasado de meses anteriores; la bandeja de lo que espera su decisión
+(deudas por autorizar o por revisar, pagos por verificar y moras por aprobar), de la más próxima a
+vencer a la más lejana; y cada cuota que falta pagar, para pedir que la paguen.
 
-Asistente («Mi jornada»): cuántos pagos puede completar, cuántos le devolvieron, lo suyo que espera
-al gerente y su siguiente pago: primero el que le pidió el gerente; si no hay, el que vence antes.
+Asistente («Mi jornada»): cada cuota que falta pagar, con el pedido del gerente o el motivo con que
+devolvió su último pago; cuántos le devolvieron y lo suyo que espera al gerente.
+
+Las cuotas que faltan pagar son, como en «Por pagar», las del mes en curso y las atrasadas.
 """
 
 from dataclasses import dataclass
@@ -52,6 +55,23 @@ class CuotaProxima:
     pedido_id: UUID | None = None
     pedido_a: UUID | None = None
     nota: str | None = None
+    # El gerente devolvió su último pago con este motivo: hay que volver a pagarla.
+    devuelta: str | None = None
+
+
+@dataclass(frozen=True)
+class CifrasMes:
+    """Las cuotas que vencen en el mes en curso: `total` = `pagado` + `por_verificar` +
+    `por_pagar`; `vencido` es parte de `por_pagar`. `atrasado` son las de meses anteriores que
+    siguen sin pagarse, aparte del total del mes."""
+
+    total: Decimal
+    pagado: Decimal
+    por_verificar: Decimal
+    por_pagar: Decimal
+    vencido: Decimal
+    atrasado: Decimal
+    cuotas_atrasadas: int
 
 
 @dataclass(frozen=True)
@@ -62,7 +82,9 @@ class PanelGerente:
     pagado_mes: Decimal
     pagos_mes: int
     pendientes: list[Pendiente]
-    proximas: list[CuotaProxima]
+    # Lo que falta pagar, de la que vence antes a la que vence después.
+    cuotas: list[CuotaProxima]
+    mes: CifrasMes
 
 
 @dataclass(frozen=True)
@@ -72,6 +94,7 @@ class PanelAsistente:
     devueltas: int
     # Lo que la asistente dejó y espera al gerente.
     en_manos_del_gerente: int
-    siguiente: CuotaProxima | None
+    # Lo que falta pagar, de la que vence antes a la que vence después.
+    cuotas: list[CuotaProxima]
     # Sobre este importe, lo que registre espera la autorización; None: sin límite.
     limite: Decimal | None
