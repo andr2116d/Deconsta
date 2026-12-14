@@ -1,16 +1,19 @@
 """Avisos en el dispositivo (Web Push): suscribir el navegador de una cuenta y avisar, sin que la
-aplicación esté abierta, de las cuotas que vencen hoy.
+aplicación esté abierta, de las cuotas que vencen hoy y de las que ya vencieron sin pagarse.
 
-El aviso de una cuota que vence hoy llega al gerente y a sus asistentes vigentes. En sus
-notificaciones queda una sola vez, con una clave por cuota y día; en el dispositivo se repite en
-cada vuelta de la tarea programada mientras la cuota siga sin un pago registrado.
+Los avisos llegan al gerente y a sus asistentes vigentes:
+
+- Lo que vence hoy queda una sola vez en sus notificaciones, con una clave por cuota y día, y en el
+  dispositivo se repite en cada vuelta de la tarea programada mientras siga sin pagarse.
+- Lo vencido se avisa una vez al día, en la primera vuelta, hasta que se registre su pago. Ese
+  aviso dura hasta el fin del día: si el dispositivo estaba apagado, le llega al encenderlo.
 """
 
 import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime, time, timedelta
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -18,10 +21,10 @@ from app.acceso.aplicacion.autenticar import SesionActiva
 from app.acceso.dominio.puertos import Reloj
 from app.notificaciones.dominio.errores import SuscripcionInvalida
 from app.notificaciones.dominio.modelos import (
+    CuotaPendiente,
     Notificacion,
     Suscripcion,
     TipoNotificacion,
-    VenceHoy,
     nueva_notificacion,
 )
 from app.notificaciones.dominio.puertos import (
@@ -79,11 +82,11 @@ class QuitarDispositivo(_OperacionDispositivo):
             uow.suscripciones.quitar(sesion.usuario.id, endpoint)
 
 
-def _numero(cuota: VenceHoy) -> str:
+def _numero(cuota: CuotaPendiente) -> str:
     return f" (cuota {cuota.cuota} de {cuota.cuotas})" if cuota.cuotas > 1 else ""
 
 
-def _aviso(destinatario_id: UUID, cuota: VenceHoy, ahora: datetime) -> Notificacion:
+def _aviso(destinatario_id: UUID, cuota: CuotaPendiente, ahora: datetime) -> Notificacion:
     return nueva_notificacion(
         destinatario_id,
         TipoNotificacion.CUOTA_VENCE_HOY,
@@ -96,6 +99,29 @@ def _aviso(destinatario_id: UUID, cuota: VenceHoy, ahora: datetime) -> Notificac
     )
 
 
+def hace(dias: int) -> str:
+    """«ayer», «hace 3 días»."""
+    return "ayer" if dias == 1 else f"hace {dias} días"
+
+
+def _aviso_vencida(
+    destinatario_id: UUID, cuota: CuotaPendiente, hoy: date, ahora: datetime
+) -> Notificacion:
+    dias = (hoy - cuota.vence_el).days
+    titulo = "Venció ayer" if dias == 1 else f"Vencida hace {dias} días"
+    return nueva_notificacion(
+        destinatario_id,
+        TipoNotificacion.CUOTA_VENCIDA,
+        # Una por cuota y día: el aviso se repite a diario, nunca dos veces el mismo día.
+        f"vencida:{cuota.deuda_id}:{cuota.cuota}:{hoy.isoformat()}",
+        f"{titulo}: {cuota.concepto}"[:120],
+        f"«{cuota.concepto}»{_numero(cuota)} por {formatear_soles(cuota.importe)} venció "
+        f"{hace(dias)} y aún no tiene un pago registrado. Págala o registra su pago cuanto antes.",
+        ahora,
+        deuda_id=cuota.deuda_id,
+    )
+
+
 @dataclass(frozen=True)
 class _Envio:
     notificacion: Notificacion
@@ -103,7 +129,7 @@ class _Envio:
     vigencia_segundos: int
 
 
-class AvisarVencimientosDeHoy:
+class AvisarVencimientos:
     def __init__(
         self,
         unidad: Callable[[], UnidadAvisosDispositivo],
@@ -119,20 +145,22 @@ class AvisarVencimientosDeHoy:
         self._zona = zona
 
     def ejecutar(self) -> int:
-        """Avisa en el dispositivo de cada cuota que vence hoy y sigue sin pagarse; en las
-        notificaciones, solo la primera vez. Devuelve cuántos avisos se mandaron en esta vuelta."""
+        """Avisa de lo que vence hoy (en el dispositivo, en cada vuelta) y de lo vencido (una vez
+        al día). Devuelve cuántos avisos se mandaron en esta vuelta."""
         ahora = self._reloj()
         local = ahora.astimezone(self._zona)
         hoy = local.date()
         # Una etiqueta por vuelta: el aviso de cada vuelta se suma a los anteriores en el
         # dispositivo, aunque la persona no haya abierto ni descartado los de antes.
         vuelta = f"{local:%Y%m%d%H%M}"
+        fin_del_dia = datetime.combine(hoy + timedelta(days=1), time(), self._zona)
+        hasta_fin_del_dia = max(60, int((fin_del_dia - local).total_seconds()))
         envios: list[_Envio] = []
         nuevas: list[Notificacion] = []
         with self._unidad() as uow:
             destinatarios: dict[UUID, list[UUID]] = {}
 
-            def de_su_equipo(cuota: VenceHoy) -> list[UUID]:
+            def de_su_equipo(cuota: CuotaPendiente) -> list[UUID]:
                 if cuota.gerente_id not in destinatarios:
                     destinatarios[cuota.gerente_id] = list(
                         uow.vencimientos.destinatarios(cuota.gerente_id)
@@ -151,6 +179,19 @@ class AvisarVencimientosDeHoy:
                             VIGENCIA_AVISO_SEGUNDOS,
                         )
                     )
+            for cuota in uow.vencimientos.vencidas(hoy):
+                for destinatario_id in de_su_equipo(cuota):
+                    notificacion = _aviso_vencida(destinatario_id, cuota, hoy, ahora)
+                    # Solo la primera vuelta del día: las demás ya lo encuentran guardado.
+                    if uow.notificaciones.agregar(notificacion):
+                        nuevas.append(notificacion)
+                        envios.append(
+                            _Envio(
+                                notificacion,
+                                f"vencida-{cuota.deuda_id}-{cuota.cuota}-{hoy:%Y%m%d}",
+                                hasta_fin_del_dia,
+                            )
+                        )
             suscripciones = {
                 e.notificacion.destinatario_id: uow.suscripciones.de(e.notificacion.destinatario_id)
                 for e in envios

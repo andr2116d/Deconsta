@@ -7,7 +7,7 @@ from types import TracebackType
 from typing import Protocol, Self
 from uuid import UUID
 
-from app.notificaciones.dominio.modelos import Notificacion, Suscripcion, VenceHoy
+from app.notificaciones.dominio.modelos import CuotaPendiente, Notificacion, Suscripcion
 
 
 class RepositorioNotificaciones(Protocol):
@@ -78,9 +78,14 @@ class RepositorioSuscripciones(Protocol):
 
 
 class RepositorioVencimientos(Protocol):
-    def vencen(self, dia: date) -> list[VenceHoy]:
+    def vencen(self, dia: date) -> list[CuotaPendiente]:
         """Las cuotas sin pago vigente de las deudas registradas que vencen ese día, de todos
         los espacios."""
+        ...
+
+    def vencidas(self, dia: date) -> list[CuotaPendiente]:
+        """Las cuotas sin pago vigente de las deudas registradas que vencieron antes de ese día,
+        de todos los espacios."""
         ...
 
     def destinatarios(self, gerente_id: UUID) -> list[UUID]:

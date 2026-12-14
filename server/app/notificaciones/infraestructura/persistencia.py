@@ -8,10 +8,10 @@ from uuid import UUID, uuid4
 from sqlalchemy import Connection, Engine, Row, text
 
 from app.notificaciones.dominio.modelos import (
+    CuotaPendiente,
     Notificacion,
     Suscripcion,
     TipoNotificacion,
-    VenceHoy,
 )
 
 # Como PAGO_VIGENTE de las deudas (que importa este módulo): el pago que cuenta para su cuota.
@@ -184,22 +184,30 @@ class RepositorioVencimientosSql:
     def __init__(self, conexion: Connection) -> None:
         self._conexion = conexion
 
-    def vencen(self, dia: date) -> list[VenceHoy]:
+    def vencen(self, dia: date) -> list[CuotaPendiente]:
+        return self._sin_pago("c.vence_el = :dia", dia)
+
+    def vencidas(self, dia: date) -> list[CuotaPendiente]:
+        return self._sin_pago("c.vence_el < :dia", dia)
+
+    def _sin_pago(self, condicion: str, dia: date) -> list[CuotaPendiente]:
         filas = self._conexion.execute(
             text(
                 "SELECT d.gerente_id, c.deuda_id, d.concepto, c.numero AS cuota,"
                 " (SELECT count(*) FROM cuota_deuda t WHERE t.deuda_id = d.id) AS cuotas,"
                 " c.importe, c.vence_el"
                 " FROM cuota_deuda c JOIN deuda d ON d.id = c.deuda_id"
-                " WHERE d.estado = 'registrada' AND c.vence_el = :dia"
+                f" WHERE d.estado = 'registrada' AND {condicion}"
                 " AND NOT EXISTS (SELECT 1 FROM pago WHERE pago.deuda_id = c.deuda_id"
                 f" AND pago.cuota = c.numero AND {PAGO_VIGENTE})"
-                " ORDER BY d.gerente_id, d.concepto, c.numero"
+                " ORDER BY d.gerente_id, c.vence_el, d.concepto, c.numero"
             ),
             {"dia": dia},
         ).all()
         return [
-            VenceHoy(f.gerente_id, f.deuda_id, f.concepto, f.cuota, f.cuotas, f.importe, f.vence_el)
+            CuotaPendiente(
+                f.gerente_id, f.deuda_id, f.concepto, f.cuota, f.cuotas, f.importe, f.vence_el
+            )
             for f in filas
         ]
 
