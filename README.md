@@ -252,8 +252,8 @@ que la seguridad está en el diseño, no al final:
 | **Pruebas** | 280+ pruebas del server (dominio, casos de uso y API contra Postgres y Redis reales), 120+ del client con Vitest y flujos e2e con Playwright. |
 | **Tipos** | TypeScript estricto con `vue-tsc` y Python con `mypy`. |
 | **Estilo** | ESLint + oxlint + Prettier y Ruff, sin advertencias permitidas. |
-| **CI** | Cada PR revisa commits convencionales, secretos, archivos pesados, CodeQL, dependencias, lint, tipos, pruebas con cobertura mínima y la construcción de las imágenes. |
-| **Trabajo en ramas** | `feature/*`, `fix/*`, `perf/*`, `test/*` y `chore/*` hacia `dev`, con Husky y commitlint en local. |
+| **CI** | Cada PR revisa commits convencionales, secretos, archivos pesados, CodeQL, dependencias, lint, tipos, pruebas con cobertura mínima y la construcción de las imágenes. También su estructura: al menos 3 commits propios sin firma de IA, el título `tipo(ámbito): asunto`, la plantilla completa, la rama al día con su destino y, en las PR hacia `dev`, a lo más 20 archivos. |
+| **Trabajo en ramas** | `feature/TASK-n-…`, `fix/TASK-n-…`, `chore/*`, `ci/*` y `docs/*` hacia `dev`, con Husky y commitlint en local. `dev` pasa a `main` en su propia PR, que junta las ya revisadas. |
 
 ## Probarlo en local
 

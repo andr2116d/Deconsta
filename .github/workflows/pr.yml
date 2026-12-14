@@ -138,7 +138,9 @@ jobs:
 
             const archivos = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: pr.number, per_page: 100 });
             const contables = archivos.filter(a => !['pnpm-lock.yaml', 'server/uv.lock'].includes(a.filename));
-            if (contables.length > 20) errores.push(`La PR modifica ${contables.length} archivos; el máximo es 20.`);
+            // El límite es para cada PR de trabajo hacia dev. La de dev a main junta PR que ya lo
+            // cumplieron una por una: limitarla obligaría a llevar a main cada PR por separado.
+            if (destino === 'dev' && contables.length > 20) errores.push(`La PR modifica ${contables.length} archivos; el máximo es 20.`);
 
             const rutasIA = /(^|\/)(CLAUDE\.md|AGENTS\.md|\.claude\/|\.cursor\/|\.codex\/)/;
             const esPrueba = /(^|\/)(tests?|__tests__)\/|\.(spec|test)\.[jt]s$/;
