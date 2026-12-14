@@ -26,6 +26,7 @@ from app.acceso.dominio.errores import (
     NoAutenticado,
     PersonaYaEnEquipo,
     ServicioNoDisponible,
+    SesionNoEncontrada,
     SinCambios,
     SinPermiso,
 )
@@ -39,6 +40,7 @@ ESTADOS_HTTP: dict[type[ErrorAcceso], int] = {
     SinPermiso: 403,
     IncorporacionPendiente: 403,
     CuentaNoEncontrada: 404,
+    SesionNoEncontrada: 404,
     CuentaNoBloqueada: 409,
     DatosDuplicados: 409,
     DocumentosDesactualizados: 409,

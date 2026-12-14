@@ -65,6 +65,11 @@ class CuentaNoEncontrada(ErrorAcceso):
     mensaje = "No encontramos esa cuenta en tu equipo."
 
 
+class SesionNoEncontrada(ErrorAcceso):
+    codigo = "SESION_NO_ENCONTRADA"
+    mensaje = "Esa sesión ya no está abierta. Actualiza la lista de dispositivos."
+
+
 class CuentaYaBloqueada(ErrorAcceso):
     codigo = "CUENTA_YA_BLOQUEADA"
     mensaje = "Esta cuenta ya está bloqueada."

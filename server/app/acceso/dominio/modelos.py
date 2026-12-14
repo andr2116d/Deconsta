@@ -188,6 +188,26 @@ class Sesion:
     token_huella: bytes
     creada_en: datetime
     expira_en: datetime
+    # Una sesión recordada se renueva con cada uso; las demás vencen a plazo fijo desde el ingreso.
+    recordar: bool = False
+    usada_en: datetime | None = None
+    # Descripción corta del navegador para la lista de dispositivos («Chrome en macOS»).
+    navegador: str | None = None
+
+
+# Cada cuánto se renueva una sesión en uso: así no se escribe en la base en cada solicitud.
+RENOVAR_SESION_CADA = timedelta(minutes=10)
+
+
+@dataclass(frozen=True)
+class DuracionSesion:
+    # Desde el ingreso, para quien no pidió mantener la sesión iniciada.
+    normal: timedelta
+    # Desde el último uso, para quien sí lo pidió.
+    recordada: timedelta
+
+    def de(self, recordar: bool) -> timedelta:
+        return self.recordada if recordar else self.normal
 
 
 @dataclass(frozen=True)
@@ -203,8 +223,24 @@ def huella_token(token: str) -> bytes:
     return hashlib.sha256(token.encode()).digest()
 
 
-def nueva_sesion(usuario_id: UUID, ahora: datetime, duracion: timedelta) -> tuple[str, Sesion]:
+def nueva_sesion(
+    usuario_id: UUID,
+    ahora: datetime,
+    duracion: timedelta,
+    *,
+    recordar: bool = False,
+    navegador: str | None = None,
+) -> tuple[str, Sesion]:
     """Genera un token aleatorio de 256 bits. Solo su huella se guarda; el token va a la cookie."""
     token = secrets.token_urlsafe(32)
-    sesion = Sesion(uuid4(), usuario_id, huella_token(token), ahora, ahora + duracion)
+    sesion = Sesion(
+        uuid4(),
+        usuario_id,
+        huella_token(token),
+        ahora,
+        ahora + duracion,
+        recordar=recordar,
+        usada_en=ahora,
+        navegador=navegador,
+    )
     return token, sesion

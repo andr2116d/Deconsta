@@ -158,7 +158,7 @@ Todas las variables están documentadas en [`.env.example`](.env.example). Las p
 | Cifrado | `CLAVE_CIFRADO_DATOS`, `CLAVE_HUELLA_DATOS`, `CLAVE_CIFRADO_ARCHIVOS` |
 | Bucket | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_ESTILO_RUTA` |
 | IA y OCR | `IA_PROVEEDOR` (`api` · `claude_code`), `ANTHROPIC_API_KEY`, `IA_MODELO`, `IA_ESFUERZO`, `OCR_HILOS` |
-| Sesión | `SESION_DURACION_MINUTOS`, `COOKIE_SESION_NOMBRE`, `COOKIE_SEGURA` |
+| Sesión | `SESION_DURACION_MINUTOS`, `SESION_RECORDADA_DIAS`, `COOKIE_SESION_NOMBRE`, `COOKIE_SEGURA` |
 | Límites | `LIMITE_*` y `VENTANA_*_SEGUNDOS` por operación |
 
 `ANTHROPIC_API_KEY` sale de la Claude Console (una suscripción de Claude no sirve para una app
@@ -193,13 +193,16 @@ Todas las rutas viven bajo `/api/v1`. La documentación interactiva está en
 http://localhost:8000/docs mientras corre la API (en producción Caddy no la expone).
 
 <details>
-<summary><b>Acceso y sesión</b> · 7 rutas</summary>
+<summary><b>Acceso y sesión</b> · 10 rutas</summary>
 
 | Ruta | Descripción |
 |---|---|
-| `POST /auth/login` | Inicia sesión y deja el token en una cookie HttpOnly |
+| `POST /auth/login` | Inicia sesión y deja el token en una cookie HttpOnly; `recordar` (por defecto `true`) la mantiene iniciada |
 | `GET /auth/me` | Usuario de la sesión |
 | `POST /auth/logout` | Cierra la sesión |
+| `GET /auth/sesiones` | Dispositivos con la sesión abierta, el actual primero |
+| `POST /auth/sesiones/{sesion_id}/cierre` | Cierra la sesión de un dispositivo de la cuenta |
+| `POST /auth/sesiones/cierre` | Cierra la sesión en todos los demás dispositivos |
 | `POST /auth/contrasena` | Cambia la contraseña (pide la actual) |
 | `GET /documentos-legales` | Términos y política vigentes, con su aceptación |
 | `POST /documentos-legales/aceptacion` | Acepta las versiones vigentes (`{tipo, version}`) |
@@ -369,6 +372,27 @@ uv run python -m app.acceso.infraestructura.cli crear-asistente --gerente valent
 
 Imprime el id, el usuario y una contraseña temporal. `--tipo-documento` acepta `dni` o `ce`. El
 cargo lo fija quien crea la cuenta; la persona no puede editarlo.
+
+</details>
+
+<details>
+<summary><b>Sesiones que se mantienen</b></summary>
+
+Al ingresar, «Mantener la sesión iniciada» viene marcada (`recordar: true`). Esa sesión dura
+`SESION_RECORDADA_DIAS` (90) desde su último uso y cada uso la renueva: la base y la cookie se
+extienden a lo sumo cada 10 minutos (`RENOVAR_SESION_CADA`), así no se escribe en cada solicitud.
+La cookie lleva `Max-Age`, de modo que sobrevive al cierre del navegador y al apagado del equipo.
+Sin la casilla, la sesión vence a los `SESION_DURACION_MINUTOS` (480) del ingreso y la cookie es
+de sesión del navegador.
+
+Cada sesión guarda `usada_en` y una descripción del navegador («Chrome en macOS», nunca el agente
+de usuario completo) para la lista de dispositivos de «Mi cuenta», desde donde se cierra la de
+otro dispositivo (`cierre_remoto`). Cambiar o restablecer la contraseña, bloquear o eliminar la
+cuenta siguen cerrando todas sus sesiones.
+
+Cada suscripción de avisos en el dispositivo (`suscripcion_push`) queda ligada a la sesión que la
+registró: si esa sesión se cierra o vence, el dispositivo deja de recibir avisos. Al entrar, el
+client vuelve a enviar la suscripción del navegador para ligarla a la sesión nueva.
 
 </details>
 
@@ -549,13 +573,23 @@ Se guardan en la transacción del evento que las origina, con una clave de event
 destinatario, y no llevan nombres ni documentos. Después de confirmar, se anuncian por pub/sub de
 Redis y `GET /notificaciones/flujo` las empuja a las sesiones abiertas; el cliente recarga la lista.
 
-**Lo que vence hoy, en el dispositivo.** Celery beat lanza cada media hora, de 7:00 a 21:30 en
+**Lo que vence hoy, en el dispositivo.** Celery beat lanza cada 10 minutos, de 7:00 a 21:50 en
 `TIMEZONE`, la tarea de la cola `avisos`: cada cuota sin pago vigente que vence ese día genera una
 notificación para el gerente y sus asistentes vigentes (no las eliminadas ni las que él bloqueó),
-con la clave `vence-hoy:{deuda}:{cuota}:{día}`, así nunca se repite. Además se envía por Web Push a
-cada navegador suscrito (`suscripcion_push`), firmada con VAPID (`VAPID_CLAVE_PRIVADA`, se genera con
-`pnpm vapid:claves`); si el servicio de avisos responde 404 o 410, la suscripción se olvida. Sin
-clave VAPID, los avisos llegan solo a la campana.
+con la clave `vence-hoy:{deuda}:{cuota}:{día}`, así en la campana queda una sola vez. En cada
+vuelta, mientras la cuota siga sin pagarse, se vuelve a enviar por Web Push a cada navegador
+suscrito (`suscripcion_push`), firmada con VAPID (`VAPID_CLAVE_PRIVADA`, se genera con
+`pnpm vapid:claves`) y con 10 minutos de vigencia. Cada vuelta lleva su propia etiqueta, así sus
+avisos se suman a los anteriores en el dispositivo aunque no se hayan abierto ni descartado. Si el
+servicio de avisos responde 404 o 410, la suscripción se olvida. Sin clave VAPID, los avisos llegan
+solo a la campana.
+
+**Lo vencido, una vez al día.** La misma tarea avisa de cada cuota que ya venció y sigue sin pago
+vigente («Venció ayer», «Vencida hace 3 días»), con la clave `vencida:{deuda}:{cuota}:{día}`: la
+primera vuelta del día la guarda en la campana y la envía al dispositivo; las demás vueltas de ese
+día ya la encuentran y no la repiten. Ese aviso dura hasta el fin del día, así que un dispositivo
+apagado a las 7:00 lo recibe al encenderse. Se repite cada día hasta que se registre el pago o la
+deuda deje de estar registrada (anulada, por ejemplo).
 
 </details>
 

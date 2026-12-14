@@ -4,7 +4,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, field_validator
 from pydantic_core import PydanticCustomError
 
-from app.acceso.aplicacion.autenticar import SesionActiva
+from app.acceso.aplicacion.autenticar import SesionAbierta, SesionActiva
 from app.acceso.aplicacion.cuenta import CuentaPropia
 from app.acceso.aplicacion.equipo import CredencialesEntregadas, MiembroEquipo
 from app.acceso.dominio.datos_personales import TipoDocumento
@@ -24,6 +24,8 @@ class IngresoEntrada(Entrada):
     # El valor por defecto vacío se valida: un campo ausente recibe el mismo mensaje que uno vacío.
     nombre_usuario: str = Field("", max_length=64, validate_default=True)
     contrasena: str = Field("", max_length=128, validate_default=True)
+    # Mantener la sesión iniciada en este dispositivo: se renueva con cada uso.
+    recordar: bool = True
 
     @field_validator("nombre_usuario")
     @classmethod
@@ -87,6 +89,35 @@ class SesionSalida(BaseModel):
 
 class IngresoSalida(SesionSalida):
     primer_ingreso: bool
+
+
+class SesionAbiertaSalida(BaseModel):
+    id: UUID
+    # «Chrome en macOS»; null si el navegador no se identificó.
+    navegador: str | None
+    creada_en: datetime
+    usada_en: datetime
+    expira_en: datetime
+    recordar: bool
+    # La sesión de este dispositivo.
+    actual: bool
+
+    @classmethod
+    def desde(cls, abierta: SesionAbierta) -> "SesionAbiertaSalida":
+        sesion = abierta.sesion
+        return cls(
+            id=sesion.id,
+            navegador=sesion.navegador,
+            creada_en=sesion.creada_en,
+            usada_en=sesion.usada_en or sesion.creada_en,
+            expira_en=sesion.expira_en,
+            recordar=sesion.recordar,
+            actual=abierta.actual,
+        )
+
+
+class SesionesCerradasSalida(BaseModel):
+    cerradas: int
 
 
 class DocumentoAceptadoEntrada(Entrada):

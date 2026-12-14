@@ -6,6 +6,7 @@ import { useSesionStore } from '@/features/acceso/stores/sesion'
 import { obtenerEspacio } from '@/features/incorporacion/api/incorporacion'
 import ModalCambioContrasena from '@/features/incorporacion/components/ModalCambioContrasena.vue'
 import AvisoEnVivo from '@/features/notificaciones/components/AvisoEnVivo.vue'
+import { sincronizarAvisos } from '@/features/notificaciones/dispositivo'
 import { useNotificacionesStore } from '@/features/notificaciones/stores/notificaciones'
 import AvisoPedidoPago from '@/features/pagos/components/AvisoPedidoPago.vue'
 import { ErrorApi } from '@/shared/api/http'
@@ -89,6 +90,8 @@ onMounted(async () => {
     // Avisos de la cuenta: los guardados y, en adelante, los que lleguen en tiempo real.
     notificaciones.cargar().catch(() => undefined)
     notificaciones.conectar()
+    // Los avisos en el dispositivo de este navegador pasan a la cuenta que entró.
+    void sincronizarAvisos()
   } catch (error) {
     if (!(error instanceof ErrorApi)) return
     if (error.codigo === 'NO_AUTENTICADO') {

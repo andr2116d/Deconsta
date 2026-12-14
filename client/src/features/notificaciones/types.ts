@@ -17,6 +17,7 @@ export type TipoNotificacion =
   | 'PAGO_PEDIDO'
   | 'PEDIDO_RETIRADO'
   | 'CUOTA_VENCE_HOY'
+  | 'CUOTA_VENCIDA'
 
 export interface Notificacion {
   id: string

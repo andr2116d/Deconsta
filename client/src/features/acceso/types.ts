@@ -27,9 +27,24 @@ export interface Ingreso extends Sesion {
 export interface Credenciales {
   nombre_usuario: string
   contrasena: string
+  /** Mantener la sesión iniciada en este dispositivo: dura 90 días desde el último uso. */
+  recordar?: boolean
 }
 
 export interface CambioContrasena {
   contrasena_actual: string
   contrasena_nueva: string
+}
+
+/** Un dispositivo donde la cuenta tiene la sesión abierta. */
+export interface SesionAbierta {
+  id: string
+  /** «Chrome en macOS»; null si el navegador no se identificó. */
+  navegador: string | null
+  creada_en: string
+  usada_en: string
+  expira_en: string
+  recordar: boolean
+  /** La sesión de este dispositivo. */
+  actual: boolean
 }

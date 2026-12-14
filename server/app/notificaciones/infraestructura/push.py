@@ -23,8 +23,6 @@ from app.notificaciones.dominio.puertos import MensajePush
 
 logger = logging.getLogger(__name__)
 
-# Un aviso de «vence hoy» deja de servir al terminar el día.
-VIGENCIA_SEGUNDOS = 12 * 3600
 TIEMPO_ESPERA_SEGUNDOS = 10
 # El servicio de avisos dice así que la suscripción ya no existe.
 SUSCRIPCION_VENCIDA = {404, 410}
@@ -80,7 +78,7 @@ class EnviadorWebPush:
                 datos,
                 vapid_private_key=self._vapid,
                 vapid_claims={"sub": self._contacto},
-                ttl=VIGENCIA_SEGUNDOS,
+                ttl=mensaje.vigencia_segundos,
                 timeout=TIEMPO_ESPERA_SEGUNDOS,
                 headers={"Urgency": "high"},
             )

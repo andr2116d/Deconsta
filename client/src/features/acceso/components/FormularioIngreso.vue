@@ -18,7 +18,8 @@ interface Aviso {
 }
 
 const sesion = useSesionStore()
-const datos = reactive({ nombre_usuario: '', contrasena: '' })
+// Marcada por defecto: quien entra desde un equipo ajeno la desmarca.
+const datos = reactive({ nombre_usuario: '', contrasena: '', recordar: true })
 const errores = reactive<{ nombre_usuario?: string; contrasena?: string }>({})
 const aviso = ref<Aviso | null>(null)
 const enviando = ref(false)
@@ -133,6 +134,21 @@ async function enviar() {
       autocompletar="current-password"
       :error="errores.contrasena"
     />
+
+    <label class="mb-3 flex cursor-pointer items-start gap-2.5 text-[13px]">
+      <input
+        v-model="datos.recordar"
+        type="checkbox"
+        name="recordar"
+        class="mt-0.5 size-[17px] shrink-0 cursor-pointer accent-acento"
+      />
+      <span>
+        <strong class="font-bold">Mantener la sesión iniciada</strong>
+        <small class="mt-1 block text-[12px] text-secundario">
+          No tendrás que volver a ingresar en este dispositivo. Desmárcala si no es tuyo.
+        </small>
+      </span>
+    </label>
 
     <BaseAviso v-if="aviso" :tono="aviso.tono" :titulo="aviso.titulo" class="mb-1">
       {{ aviso.mensaje }}
