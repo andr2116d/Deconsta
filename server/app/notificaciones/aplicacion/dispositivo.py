@@ -1,14 +1,15 @@
 """Avisos en el dispositivo (Web Push): suscribir el navegador de una cuenta y avisar, sin que la
 aplicación esté abierta, de las cuotas que vencen hoy.
 
-El aviso de una cuota que vence hoy llega al gerente y a sus asistentes vigentes. Queda además en
-sus notificaciones, con una clave por cuota y día: la tarea programada puede correr varias veces
-al día (y recoger las deudas registradas después de la primera vuelta) sin repetir ningún aviso.
+El aviso de una cuota que vence hoy llega al gerente y a sus asistentes vigentes. En sus
+notificaciones queda una sola vez, con una clave por cuota y día; en el dispositivo se repite en
+cada vuelta de la tarea programada mientras la cuota siga sin un pago registrado.
 """
 
 import logging
 import re
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -24,6 +25,7 @@ from app.notificaciones.dominio.modelos import (
     nueva_notificacion,
 )
 from app.notificaciones.dominio.puertos import (
+    VIGENCIA_AVISO_SEGUNDOS,
     EnviadorPush,
     MensajePush,
     PublicadorAvisos,
@@ -77,18 +79,28 @@ class QuitarDispositivo(_OperacionDispositivo):
             uow.suscripciones.quitar(sesion.usuario.id, endpoint)
 
 
+def _numero(cuota: VenceHoy) -> str:
+    return f" (cuota {cuota.cuota} de {cuota.cuotas})" if cuota.cuotas > 1 else ""
+
+
 def _aviso(destinatario_id: UUID, cuota: VenceHoy, ahora: datetime) -> Notificacion:
-    numero = f" (cuota {cuota.cuota} de {cuota.cuotas})" if cuota.cuotas > 1 else ""
     return nueva_notificacion(
         destinatario_id,
         TipoNotificacion.CUOTA_VENCE_HOY,
         f"vence-hoy:{cuota.deuda_id}:{cuota.cuota}:{cuota.vence_el.isoformat()}",
         f"Vence hoy: {cuota.concepto}"[:120],
-        f"«{cuota.concepto}»{numero} por {formatear_soles(cuota.importe)} vence hoy y aún no "
-        "tiene un pago registrado. Págala o registra su pago antes de que termine el día.",
+        f"«{cuota.concepto}»{_numero(cuota)} por {formatear_soles(cuota.importe)} vence hoy y aún "
+        "no tiene un pago registrado. Págala o registra su pago antes de que termine el día.",
         ahora,
         deuda_id=cuota.deuda_id,
     )
+
+
+@dataclass(frozen=True)
+class _Envio:
+    notificacion: Notificacion
+    etiqueta: str
+    vigencia_segundos: int
 
 
 class AvisarVencimientosDeHoy:
@@ -107,48 +119,65 @@ class AvisarVencimientosDeHoy:
         self._zona = zona
 
     def ejecutar(self) -> int:
-        """Avisa de cada cuota que vence hoy a quien aún no se le avisó. Devuelve cuántos avisos
-        nuevos se crearon."""
+        """Avisa en el dispositivo de cada cuota que vence hoy y sigue sin pagarse; en las
+        notificaciones, solo la primera vez. Devuelve cuántos avisos se mandaron en esta vuelta."""
         ahora = self._reloj()
-        hoy = ahora.astimezone(self._zona).date()
-        nuevas: list[tuple[Notificacion, VenceHoy]] = []
+        local = ahora.astimezone(self._zona)
+        hoy = local.date()
+        # Una etiqueta por vuelta: el aviso de cada vuelta se suma a los anteriores en el
+        # dispositivo, aunque la persona no haya abierto ni descartado los de antes.
+        vuelta = f"{local:%Y%m%d%H%M}"
+        envios: list[_Envio] = []
+        nuevas: list[Notificacion] = []
         with self._unidad() as uow:
             destinatarios: dict[UUID, list[UUID]] = {}
-            for cuota in uow.vencimientos.vencen(hoy):
+
+            def de_su_equipo(cuota: VenceHoy) -> list[UUID]:
                 if cuota.gerente_id not in destinatarios:
                     destinatarios[cuota.gerente_id] = list(
                         uow.vencimientos.destinatarios(cuota.gerente_id)
                     )
-                for destinatario_id in destinatarios[cuota.gerente_id]:
+                return destinatarios[cuota.gerente_id]
+
+            for cuota in uow.vencimientos.vencen(hoy):
+                for destinatario_id in de_su_equipo(cuota):
                     notificacion = _aviso(destinatario_id, cuota, ahora)
                     if uow.notificaciones.agregar(notificacion):
-                        nuevas.append((notificacion, cuota))
+                        nuevas.append(notificacion)
+                    envios.append(
+                        _Envio(
+                            notificacion,
+                            f"vence-hoy-{cuota.deuda_id}-{cuota.cuota}-{vuelta}",
+                            VIGENCIA_AVISO_SEGUNDOS,
+                        )
+                    )
             suscripciones = {
-                n.destinatario_id: uow.suscripciones.de(n.destinatario_id) for n, _ in nuevas
+                e.notificacion.destinatario_id: uow.suscripciones.de(e.notificacion.destinatario_id)
+                for e in envios
             }
         # Ya confirmadas: la campana de quien tenga la aplicación abierta se actualiza ahora.
-        for notificacion, _ in nuevas:
+        for notificacion in nuevas:
             try:
                 self._publicador.avisar(notificacion)
             except Exception:
                 logger.warning("No se pudo avisar en tiempo real el aviso %s", notificacion.id)
-        self._enviar_al_dispositivo(nuevas, suscripciones)
-        return len(nuevas)
+        self._enviar_al_dispositivo(envios, suscripciones)
+        return len(envios)
 
     def _enviar_al_dispositivo(
-        self,
-        nuevas: list[tuple[Notificacion, VenceHoy]],
-        suscripciones: dict[UUID, list[Suscripcion]],
+        self, envios: list[_Envio], suscripciones: dict[UUID, list[Suscripcion]]
     ) -> None:
         if self._enviador.clave_publica is None:
             return
         vencidas: set[str] = set()
-        for notificacion, cuota in nuevas:
+        for envio in envios:
+            notificacion = envio.notificacion
             mensaje = MensajePush(
                 notificacion.titulo,
                 notificacion.cuerpo,
                 RUTA_POR_PAGAR,
-                f"vence-hoy-{cuota.deuda_id}-{cuota.cuota}",
+                envio.etiqueta,
+                envio.vigencia_segundos,
             )
             for suscripcion in suscripciones.get(notificacion.destinatario_id, []):
                 if suscripcion.endpoint in vencidas:

@@ -1,8 +1,8 @@
 """Tarea programada de la cola avisos: los avisos de las cuotas que vencen hoy.
 
-Celery beat la lanza cada media hora de 7:00 a 21:30 en la zona del espacio (TIMEZONE). La
-primera vuelta del día avisa de todo lo que vence hoy; las siguientes, solo de lo registrado
-después: cada aviso tiene una clave por cuota y día, así nunca se repite.
+Celery beat la lanza cada 10 minutos de 7:00 a 21:50 en la zona del espacio (TIMEZONE). Cada
+vuelta vuelve a avisar en el dispositivo de cada cuota que vence hoy y sigue sin pagarse; en la
+campana el aviso queda una sola vez, con una clave por cuota y día.
 """
 
 import logging
@@ -42,5 +42,5 @@ def _avisar() -> AvisarVencimientosDeHoy:
 def avisar_vencimientos_de_hoy() -> int:
     avisos = _avisar().ejecutar()
     if avisos:
-        logger.info("Se enviaron %s avisos de cuotas que vencen hoy", avisos)
+        logger.info("Se avisó de %s cuotas que vencen hoy", avisos)
     return avisos

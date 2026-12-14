@@ -1,5 +1,6 @@
 """Avisos en el dispositivo (Web Push): la suscripción del navegador y el aviso de las cuotas que
-vencen hoy, para el gerente y sus asistentes vigentes, sin repetirse."""
+vencen hoy, para el gerente y sus asistentes vigentes: una vez en la campana y en cada vuelta en el
+dispositivo, mientras la cuota siga sin pagarse."""
 
 from datetime import timedelta
 from uuid import uuid4
@@ -85,7 +86,7 @@ def test_con_clave_vapid_entrega_la_publica(crear_cliente: FabricaCliente, equip
     assert respuesta.json() == {"clave_publica": publica}
 
 
-def test_avisa_una_vez_de_lo_que_vence_hoy_al_gerente_y_sus_asistentes(
+def test_avisa_de_lo_que_vence_hoy_al_gerente_y_sus_asistentes_en_cada_vuelta(
     cliente: TestClient, gerente: TestClient, equipo: Equipo
 ) -> None:
     asistente = sesion(cliente, equipo.asistente)
@@ -125,17 +126,24 @@ def test_avisa_una_vez_de_lo_que_vence_hoy_al_gerente_y_sus_asistentes(
     )
     try:
         assert avisar.ejecutar() == 2
-        # La segunda vuelta del día no repite nada.
-        assert avisar.ejecutar() == 0
+        assert sorted(e for e, _ in enviador.enviados) == [
+            suscripcion(n)["endpoint"] for n in (1, 2, 3)
+        ]
+        # La segunda vuelta vuelve a avisar en el dispositivo, sin el navegador olvidado.
+        assert avisar.ejecutar() == 2
     finally:
         motor.dispose()
 
-    assert sorted(e for e, _ in enviador.enviados) == [
-        suscripcion(n)["endpoint"] for n in (1, 2, 3)
+    assert sorted(e for e, _ in enviador.enviados[3:]) == [
+        suscripcion(n)["endpoint"] for n in (1, 3)
     ]
     _, mensaje = enviador.enviados[0]
     assert (mensaje.titulo, mensaje.url) == ("Vence hoy: Luz de la casa", "/pagos-por-completar")
     assert "S/ 182.40" in mensaje.cuerpo
+    # La campana recibe el aviso solo la primera vez.
+    assert sorted(n.destinatario_id for n in publicador.avisos) == sorted(
+        [equipo.gerente.id, equipo.asistente.id]
+    )
     assert {n.destinatario_id for n in publicador.avisos} == {
         equipo.gerente.id,
         equipo.asistente.id,
@@ -181,11 +189,11 @@ def test_sin_clave_no_envia_nada(monkeypatch: pytest.MonkeyPatch) -> None:
     assert llamadas == []
 
 
-def test_el_aviso_se_programa_en_su_cola_cada_media_hora() -> None:
+def test_el_aviso_se_programa_en_su_cola_cada_10_minutos() -> None:
     programa = celery_app.conf.beat_schedule["avisar-vencimientos-de-hoy"]
     assert programa["task"] == "notificaciones.avisar_vencimientos_de_hoy"
     assert celery_app.conf.task_routes["notificaciones.*"] == {"queue": "avisos"}
-    assert programa["schedule"].minute == {0, 30}
+    assert programa["schedule"].minute == {0, 10, 20, 30, 40, 50}
     assert programa["schedule"].hour == set(range(7, 22))
 
 
@@ -209,3 +217,36 @@ def test_el_contacto_vapid_debe_poder_firmarse(contacto: str, valido: bool) -> N
     else:
         with pytest.raises(ValidationError, match="mailto:correo o https://dominio"):
             Settings(vapid_contacto=contacto)
+
+
+def test_cada_vuelta_suma_un_aviso_nuevo_en_el_dispositivo(
+    cliente: TestClient, gerente: TestClient
+) -> None:
+    otra(
+        gerente,
+        64,
+        "2026-09",
+        concepto="Gas de la casa",
+        cuotas=[{"vence_el": hoy().isoformat(), "importe": "45.00"}],
+    )
+    gerente.post(DISPOSITIVO, json=suscripcion(1))
+    inicio = ahora_utc()
+    vueltas = iter([inicio, inicio + timedelta(minutes=10)])
+    motor = crear_motor(base_de(cliente))
+    enviador = EnviadorDePrueba()
+    avisar = AvisarVencimientosDeHoy(
+        lambda: UnidadNotificacionesSql(motor),
+        PublicadorEnMemoria(),
+        enviador,
+        lambda: next(vueltas),
+        ZoneInfo("America/Lima"),
+    )
+    try:
+        avisar.ejecutar()
+        avisar.ejecutar()
+    finally:
+        motor.dispose()
+    # Con la misma etiqueta, el aviso nuevo reemplazaría al que la persona no descartó.
+    [primera, segunda] = [m.etiqueta for _, m in enviador.enviados]
+    assert primera != segunda
+    assert primera.startswith("vence-hoy-") and segunda.startswith("vence-hoy-")

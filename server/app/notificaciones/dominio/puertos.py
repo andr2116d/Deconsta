@@ -108,15 +108,21 @@ class UnidadAvisosDispositivo(Protocol):
     ) -> None: ...
 
 
+# El aviso de lo que vence hoy se repite cada 10 minutos: uno que no se entregó en ese plazo ya
+# lo reemplaza el siguiente, y el navegador no recibe una fila de avisos viejos al volver a abrirse.
+VIGENCIA_AVISO_SEGUNDOS = 10 * 60
+
+
 @dataclass(frozen=True)
 class MensajePush:
     titulo: str
     cuerpo: str
     # A dónde lleva el aviso al tocarlo, dentro de la aplicación.
     url: str
-    # Agrupa los avisos repetidos en el dispositivo: uno nuevo con la misma etiqueta reemplaza al
-    # anterior.
+    # Uno nuevo con la misma etiqueta reemplaza al anterior en el dispositivo; con otra, se suma.
     etiqueta: str
+    # Cuánto espera el servicio de avisos a un dispositivo apagado o sin conexión.
+    vigencia_segundos: int = VIGENCIA_AVISO_SEGUNDOS
 
 
 class EnviadorPush(Protocol):
