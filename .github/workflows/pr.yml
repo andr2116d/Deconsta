@@ -535,5 +535,14 @@ jobs:
           script: |
             const pr = context.payload.pull_request;
             const { owner, repo } = context.repo;
-            await github.rest.pulls.merge({ owner, repo, pull_number: pr.number, merge_method: 'merge', sha: pr.head.sha });
-            await github.rest.git.deleteRef({ owner, repo, ref: `heads/${pr.head.ref}` });
+            // Si alguien ya la fusionó a mano, solo queda borrar su rama.
+            const { data: actual } = await github.rest.pulls.get({ owner, repo, pull_number: pr.number });
+            if (!actual.merged) {
+              await github.rest.pulls.merge({ owner, repo, pull_number: pr.number, merge_method: 'merge', sha: pr.head.sha });
+            }
+            try {
+              await github.rest.git.deleteRef({ owner, repo, ref: `heads/${pr.head.ref}` });
+            } catch (error) {
+              // La rama ya se borró: no hay nada que limpiar.
+              if (error.status !== 422) throw error;
+            }
