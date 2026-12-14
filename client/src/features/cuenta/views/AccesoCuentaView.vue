@@ -7,6 +7,7 @@ import { useSesionStore } from '@/features/acceso/stores/sesion'
 import BaseAviso from '@/shared/components/BaseAviso.vue'
 
 import FormularioNombreUsuario from '../components/FormularioNombreUsuario.vue'
+import ListaDispositivos from '../components/ListaDispositivos.vue'
 import TarjetaCuenta from '../components/TarjetaCuenta.vue'
 import { formatearFecha } from '../datos'
 import { useCuentaStore } from '../stores/cuenta'
@@ -81,6 +82,13 @@ async function alCambiarContrasena() {
           />
         </div>
       </template>
+    </TarjetaCuenta>
+
+    <TarjetaCuenta
+      titulo="Dispositivos"
+      descripcion="Dónde tienes la sesión iniciada. Cierra la de un dispositivo que ya no usas o que perdiste: dejará de recibir tus avisos."
+    >
+      <ListaDispositivos @sesion-terminada="sesionTerminada" />
     </TarjetaCuenta>
   </div>
 </template>
