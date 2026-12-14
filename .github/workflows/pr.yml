@@ -154,14 +154,20 @@ jobs:
               if (/\.(ts|vue|js)$/.test(a.filename) && depuracion.test(agregadas)) errores.push(`${a.filename} tiene console.log o debugger.`);
             }
 
-            const comparacion = await github.rest.repos.compareCommitsWithBasehead({ owner, repo, basehead: `${pr.head.sha}...${destino}` });
-            if (comparacion.data.ahead_by > 0) errores.push(`La rama está desactualizada: ${destino} tiene ${comparacion.data.ahead_by} commit(s) nuevos. Ejecuta git merge origin/${destino} y vuelve a hacer push.`);
+            // Si la PR ya se fusionó cuando corre la revisión, su destino contiene su propio merge:
+            // compararla con él la haría ver desactualizada sin que falte nada.
             let datos = (await github.rest.pulls.get({ owner, repo, pull_number: pr.number })).data;
-            if (datos.mergeable === null) {
+            if (!datos.merged) {
+              const comparacion = await github.rest.repos.compareCommitsWithBasehead({ owner, repo, basehead: `${pr.head.sha}...${destino}` });
+              if (comparacion.data.ahead_by > 0) errores.push(`La rama está desactualizada: ${destino} tiene ${comparacion.data.ahead_by} commit(s) nuevos. Ejecuta git merge origin/${destino} y vuelve a hacer push.`);
+            }
+            // Una PR fusionada ya no tiene conflictos que revisar; GitHub informa mergeable en null y
+            // la revisión esperaba en vano a que lo calculara.
+            if (!datos.merged && datos.mergeable === null) {
               await new Promise(r => setTimeout(r, 5000));
               datos = (await github.rest.pulls.get({ owner, repo, pull_number: pr.number })).data;
             }
-            if (datos.mergeable === false) errores.push(`La rama tiene conflictos con ${destino}.`);
+            if (!datos.merged && datos.mergeable === false) errores.push(`La rama tiene conflictos con ${destino}.`);
 
             core.setOutput('errores', JSON.stringify(errores));
             if (errores.length) core.setFailed(`${errores.length} problema(s) en la estructura de la PR.`);
@@ -529,5 +535,14 @@ jobs:
           script: |
             const pr = context.payload.pull_request;
             const { owner, repo } = context.repo;
-            await github.rest.pulls.merge({ owner, repo, pull_number: pr.number, merge_method: 'merge', sha: pr.head.sha });
-            await github.rest.git.deleteRef({ owner, repo, ref: `heads/${pr.head.ref}` });
+            // Si alguien ya la fusionó a mano, solo queda borrar su rama.
+            const { data: actual } = await github.rest.pulls.get({ owner, repo, pull_number: pr.number });
+            if (!actual.merged) {
+              await github.rest.pulls.merge({ owner, repo, pull_number: pr.number, merge_method: 'merge', sha: pr.head.sha });
+            }
+            try {
+              await github.rest.git.deleteRef({ owner, repo, ref: `heads/${pr.head.ref}` });
+            } catch (error) {
+              // La rama ya se borró: no hay nada que limpiar.
+              if (error.status !== 422) throw error;
+            }
