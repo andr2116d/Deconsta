@@ -50,6 +50,7 @@ src/
     reglas/          límite en soles, titulares autorizados y su prueba
     categorias/      catálogo de colores e íconos, sugerencias y archivado
     cuenta/          datos personales, usuario y contraseña, permisos y privacidad
+    proveedores/     proveedores con sus medios de pago y la tarjeta de pagos del gerente
   shared/
     api/             cliente HTTP y estructura común de errores
     validaciones/    DNI, carné, celular, correo y nombres (mismas reglas que el backend)
@@ -178,6 +179,22 @@ enfocarla y lleva a `/reportes/AAAA-MM`, el segundo nivel: las cifras del mes, e
 con su estado y quién la pagó, la navegación entre meses, la descarga del reporte en PDF y su envío
 por correo (`AccionesReporte`, también en el Resumen): a la cuenta y a hasta 5 direcciones más, con
 un mensaje opcional.
+
+</details>
+
+<details>
+<summary><b>Proveedores y tarjeta de pagos</b></summary>
+<br>
+
+Solo para la gerencia. **Proveedores** lista a quiénes se paga con factura, con sus cuentas y
+billeteras ocultas («•••• 4821»), con buscador y archivados; cada uno tiene su ficha (con botones
+para copiar sus números) y su formulario. En **Mi cuenta → Pagos** se registra la tarjeta: se ve
+la marca, los últimos 4 dígitos, el titular y el vencimiento; el número completo, con la contraseña
+y por 30 segundos; el código de seguridad, nunca. Al registrar una deuda, si el RUC del emisor es
+el de un proveedor, `ResultadoAnalisis` lo muestra.
+
+Todo viaja en sobres cifrados (`shared/seguridad/sobre.ts`, WebCrypto): ECDH P-256 efímero, HKDF
+y AES-256-GCM, atados a la cuenta y al propósito; la respuesta solo la abre este navegador.
 
 </details>
 
