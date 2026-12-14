@@ -52,6 +52,7 @@ from app.categorias.aplicacion.categorias import (
 from app.categorias.infraestructura.persistencia import UnidadCategoriasSql
 from app.core.config import Settings
 from app.core.database import crear_motor
+from app.core.sobre import Sobres
 from app.correo.smtp import EnviadorSmtp
 from app.deudas.aplicacion.deudas import (
     AnularDeuda,
@@ -210,6 +211,7 @@ class Contenedor:
     evaluar_documento: EvaluarDocumento
     componentes: Componentes
     subir_documento: SubirDocumento
+    sobres: Sobres
     consultar_documento: ConsultarDocumento
     leer_contenido: LeerContenido
     listar_bloqueos: ListarBloqueos
@@ -405,6 +407,7 @@ class Contenedor:
                 ),
             ),
             consultar_documento=ConsultarDocumento(*documentos),
+            sobres=Sobres(config.clave_cifrado),
             leer_contenido=LeerContenido(*documentos, almacen=componentes.almacen),
             listar_bloqueos=ListarBloqueos(*documentos),
             levantar_bloqueo=LevantarBloqueo(*documentos),

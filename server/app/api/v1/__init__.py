@@ -4,6 +4,7 @@ from app.acceso.infraestructura.http.rutas import router as acceso
 from app.acceso.infraestructura.http.rutas_cuenta import router as cuenta
 from app.acceso.infraestructura.http.rutas_equipo import router as equipo
 from app.categorias.infraestructura.http.rutas import router as categorias
+from app.core.sobre_http import router as seguridad
 from app.deudas.infraestructura.http.rutas import router as deudas
 from app.documentos.infraestructura.http.rutas import router as documentos
 from app.historial.infraestructura.http.rutas import router as historial
@@ -31,3 +32,4 @@ router.include_router(notificaciones)
 router.include_router(historial)
 router.include_router(panel)
 router.include_router(reportes)
+router.include_router(seguridad)
