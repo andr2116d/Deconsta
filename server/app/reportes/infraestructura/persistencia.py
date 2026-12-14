@@ -29,6 +29,22 @@ class RepositorioReportesSql:
     def cuotas_entre(
         self, gerente_id: UUID, desde: date, hasta: date, hoy: date
     ) -> list[CuotaReporte]:
+        return self._cuotas(
+            "c.vence_el BETWEEN :desde AND :hasta",
+            {"gerente_id": gerente_id, "desde": desde, "hasta": hasta},
+            hoy,
+        )
+
+    def sin_pagar_antes(self, gerente_id: UUID, antes_de: date, hoy: date) -> list[CuotaReporte]:
+        return self._cuotas(
+            "c.vence_el < :antes_de AND p.estado IS NULL",
+            {"gerente_id": gerente_id, "antes_de": antes_de},
+            hoy,
+        )
+
+    def _cuotas(
+        self, condicion: str, parametros: dict[str, object], hoy: date
+    ) -> list[CuotaReporte]:
         filas = self._conexion.execute(
             text(
                 "SELECT c.deuda_id, d.concepto, cat.nombre AS categoria, c.numero AS cuota,"
@@ -41,10 +57,10 @@ class RepositorioReportesSql:
                 " FROM pago WHERE pago.deuda_id = c.deuda_id AND pago.cuota = c.numero"
                 f" AND {PAGO_VIGENTE} ORDER BY pago.registrado_en DESC LIMIT 1) p ON true"
                 " WHERE d.gerente_id = :gerente_id AND d.estado = 'registrada'"
-                " AND c.vence_el BETWEEN :desde AND :hasta"
+                f" AND {condicion}"
                 " ORDER BY c.vence_el, d.concepto, c.numero"
             ),
-            {"gerente_id": gerente_id, "desde": desde, "hasta": hasta},
+            parametros,
         ).all()
         return [
             CuotaReporte(
