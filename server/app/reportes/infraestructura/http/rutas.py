@@ -3,8 +3,10 @@
 `GET /reportes/mensual`: los doce meses que terminan en el actual, para el gráfico.
 `GET /reportes/mensual/{mes}`: las cuotas que vencen en el mes «AAAA-MM» con su estado.
 `GET /reportes/mensual/{mes}/pdf`: el mismo reporte en PDF, para descargar.
+`POST /reportes/mensual/{mes}/correo`: el PDF por correo, al gerente o a las direcciones de `para`.
 
-Errores propios: 422 DATOS_INVALIDOS (mes mal escrito o fuera de rango).
+Errores propios: 422 DATOS_INVALIDOS (mes mal escrito o fuera de rango, o correos inválidos), 429
+DEMASIADAS_SOLICITUDES y 503 CORREO_NO_DISPONIBLE (el servidor no puede enviar correos ahora).
 """
 
 from zoneinfo import ZoneInfo
@@ -15,7 +17,12 @@ from fastapi.concurrency import run_in_threadpool
 from app.acceso.infraestructura.http.dependencias import ContenedorDep, GerenteDep
 from app.acceso.infraestructura.http.rutas import ERRORES
 from app.contenedor import ahora_utc
-from app.reportes.infraestructura.http.esquemas import ReporteMesSalida, SerieMensualSalida
+from app.reportes.infraestructura.http.esquemas import (
+    EnvioReporteEntrada,
+    EnvioReporteSalida,
+    ReporteMesSalida,
+    SerieMensualSalida,
+)
 from app.reportes.infraestructura.pdf import nombre_archivo, pdf_del_reporte
 
 router = APIRouter(prefix="/reportes", tags=["reportes"])
@@ -45,3 +52,13 @@ async def pdf(mes: str, sesion: GerenteDep, contenedor: ContenedorDep) -> Respon
             "Cache-Control": "no-store",
         },
     )
+
+
+@router.post("/mensual/{mes}/correo", responses=ERRORES)
+async def correo(
+    mes: str, datos: EnvioReporteEntrada, sesion: GerenteDep, contenedor: ContenedorDep
+) -> EnvioReporteSalida:
+    enviado_a = await run_in_threadpool(
+        contenedor.enviar_reporte_mes.ejecutar, sesion, mes, datos.para, datos.mensaje
+    )
+    return EnvioReporteSalida(enviado_a=enviado_a)

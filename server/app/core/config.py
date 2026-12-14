@@ -60,6 +60,18 @@ class Settings(BaseSettings):
     # https://dominio, sin ruta; con otra forma, la firma VAPID falla y no sale ningún aviso.
     vapid_contacto: str = "https://deconsta.andr2116d.online"
 
+    # Correo saliente (el reporte mensual en PDF). Sin host, el envío por correo no está
+    # disponible. En desarrollo, Mailpit: host localhost, puerto 1025, seguridad «ninguna».
+    correo_smtp_host: str | None = None
+    correo_smtp_puerto: int = 587
+    correo_smtp_usuario: str | None = None
+    correo_smtp_clave: SecretStr | None = None
+    correo_smtp_seguridad: Literal["starttls", "ssl", "ninguna"] = "starttls"
+    correo_remitente: str = "Deconsta <reportes@deconsta.andr2116d.online>"
+    # Envíos del reporte por correo, por gerente.
+    limite_envio_reportes: int = Field(default=10, ge=1)
+    ventana_envio_reportes_segundos: int = Field(default=3600, ge=1)
+
     # Sin «Mantener la sesión iniciada»: plazo fijo desde el ingreso.
     sesion_duracion_minutos: int = Field(default=480, ge=5, le=1440)
     # Con «Mantener la sesión iniciada»: plazo desde el último uso; cada uso lo renueva.
@@ -99,7 +111,7 @@ class Settings(BaseSettings):
     limite_gestion_pagos: int = Field(default=120, ge=1)
     ventana_gestion_pagos_segundos: int = Field(default=3600, ge=1)
 
-    @field_validator("ocr_hilos", mode="before")
+    @field_validator("ocr_hilos", "correo_smtp_host", "correo_smtp_usuario", mode="before")
     @classmethod
     def vacio_es_none(cls, valor: object) -> object:
         # OCR_HILOS= (vacío, como en .env.example) significa «sin fijar», no un entero inválido.

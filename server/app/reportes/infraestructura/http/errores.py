@@ -2,9 +2,18 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from app.core.errores import respuesta_error
-from app.reportes.dominio.errores import ErrorReporte, MesInvalido
+from app.reportes.dominio.errores import (
+    CorreoNoDisponible,
+    DestinatariosInvalidos,
+    ErrorReporte,
+    MesInvalido,
+)
 
-ESTADOS_HTTP: dict[type[ErrorReporte], int] = {MesInvalido: 422}
+ESTADOS_HTTP: dict[type[ErrorReporte], int] = {
+    MesInvalido: 422,
+    DestinatariosInvalidos: 422,
+    CorreoNoDisponible: 503,
+}
 
 
 async def manejar_error_reporte(_: Request, exc: Exception) -> JSONResponse:

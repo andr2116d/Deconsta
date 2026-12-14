@@ -25,6 +25,8 @@ os.environ["S3_SECRET_KEY"] = "devsecret"
 os.environ["ANTHROPIC_API_KEY"] = ""
 # Sin la clave VAPID del .env local: las pruebas que la necesitan la pasan explícitamente.
 os.environ["VAPID_CLAVE_PRIVADA"] = ""
+# Sin el SMTP del .env local: las pruebas reemplazan el envío o comprueban que falta.
+os.environ["CORREO_SMTP_HOST"] = ""
 REDIS_PRUEBAS = os.environ.get("TEST_REDIS_URL", "redis://localhost:6379/15")
 os.environ["REDIS_URL"] = REDIS_PRUEBAS
 
