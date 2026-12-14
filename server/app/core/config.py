@@ -96,6 +96,13 @@ class Settings(BaseSettings):
     limite_gestion_equipo: int = Field(default=30, ge=1)
     ventana_gestion_equipo_segundos: int = Field(default=3600, ge=1)
     # Altas, ediciones, archivos y reactivaciones de categorías de un mismo gerente.
+    # Altas, ediciones y archivos de proveedores, por gerente.
+    limite_gestion_proveedores: int = Field(default=60, ge=1)
+    ventana_gestion_proveedores_segundos: int = Field(default=3600, ge=1)
+    # Registrar, revelar o quitar la tarjeta de pagos, por gerente; cada intento de contraseña
+    # cuenta.
+    limite_tarjeta: int = Field(default=10, ge=1)
+    ventana_tarjeta_segundos: int = Field(default=3600, ge=1)
     limite_gestion_categorias: int = Field(default=60, ge=1)
     ventana_gestion_categorias_segundos: int = Field(default=3600, ge=1)
     # Cambios del límite y de los titulares autorizados, y pruebas de las reglas, por gerente.
