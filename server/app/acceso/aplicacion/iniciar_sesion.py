@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from app.acceso.aplicacion.limites import LimitesAcceso, exigir_cupo
 from app.acceso.aplicacion.pasos import pasos_de
@@ -8,6 +8,7 @@ from app.acceso.dominio.incorporacion import PasoPendiente
 from app.acceso.dominio.modelos import (
     Accion,
     CausaBloqueo,
+    DuracionSesion,
     EventoAuditoria,
     Usuario,
     normalizar_nombre_usuario,
@@ -25,6 +26,8 @@ from app.acceso.dominio.puertos import (
 class SesionIniciada:
     token: str
     expira_en: datetime
+    # Recordada: la cookie sobrevive al cierre del navegador y el plazo se renueva con el uso.
+    recordar: bool
     usuario: Usuario
     primer_ingreso: bool
     pasos_pendientes: tuple[PasoPendiente, ...]
@@ -38,7 +41,7 @@ class IniciarSesion:
         limitador: LimitadorSolicitudes,
         limites: LimitesAcceso,
         reloj: Reloj,
-        duracion_sesion: timedelta,
+        duracion_sesion: DuracionSesion,
     ) -> None:
         self._unidad = unidad
         self._contrasenas = contrasenas
@@ -47,7 +50,15 @@ class IniciarSesion:
         self._reloj = reloj
         self._duracion = duracion_sesion
 
-    def ejecutar(self, nombre_usuario: str, contrasena: str, origen: str) -> SesionIniciada:
+    def ejecutar(
+        self,
+        nombre_usuario: str,
+        contrasena: str,
+        origen: str,
+        *,
+        recordar: bool = False,
+        navegador: str | None = None,
+    ) -> SesionIniciada:
         nombre = normalizar_nombre_usuario(nombre_usuario)
         # La frecuencia se limita antes de tocar la base: por origen frena a un atacante que
         # prueba muchos usuarios y por usuario frena ataques repartidos entre muchas IP.
@@ -112,15 +123,26 @@ class IniciarSesion:
                 if self._contrasenas.necesita_rehash(usuario.contrasena_hash):
                     usuario.contrasena_hash = self._contrasenas.generar_hash(contrasena)
                 uow.usuarios.guardar(usuario)
-                token, sesion = nueva_sesion(usuario.id, ahora, self._duracion)
+                token, sesion = nueva_sesion(
+                    usuario.id,
+                    ahora,
+                    self._duracion.de(recordar),
+                    recordar=recordar,
+                    navegador=navegador,
+                )
                 uow.sesiones.agregar(sesion)
                 uow.auditoria.registrar(
                     EventoAuditoria(
-                        Accion.INGRESO_EXITOSO, actor_id=usuario.id, cuenta_id=usuario.id
+                        Accion.INGRESO_EXITOSO,
+                        actor_id=usuario.id,
+                        cuenta_id=usuario.id,
+                        detalle={"recordar": recordar},
                     )
                 )
                 pasos = pasos_de(uow, usuario, ahora)
-                resultado = SesionIniciada(token, sesion.expira_en, usuario, primer_ingreso, pasos)
+                resultado = SesionIniciada(
+                    token, sesion.expira_en, recordar, usuario, primer_ingreso, pasos
+                )
         # El error se lanza después de confirmar: el contador y la auditoría deben quedar guardados.
         if fallo is not None:
             raise fallo

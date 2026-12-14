@@ -8,12 +8,11 @@ CAMPOS_OBLIGATORIOS, 401 CREDENCIALES_INCORRECTAS, 423 CUENTA_BLOQUEADA,
 Con un paso pendiente, las rutas de trabajo responden 403 INCORPORACION_PENDIENTE con pending_steps.
 """
 
-from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Request, Response, status
 
-from app.acceso.infraestructura.http.cookie import borrar_cookie_sesion
+from app.acceso.infraestructura.http.cookie import borrar_cookie_sesion, poner_cookie_sesion
 from app.acceso.infraestructura.http.dependencias import (
     ContenedorDep,
     OrigenDep,
@@ -31,6 +30,7 @@ from app.acceso.infraestructura.http.esquemas import (
     SesionSalida,
     UsuarioSalida,
 )
+from app.acceso.infraestructura.http.navegador import describir_navegador
 
 router = APIRouter(tags=["acceso"])
 
@@ -41,18 +41,21 @@ ERRORES: dict[int | str, dict[str, Any]] = {
 
 @router.post("/auth/login", responses=ERRORES)
 def iniciar_sesion(
-    datos: IngresoEntrada, response: Response, contenedor: ContenedorDep, ip: OrigenDep
+    datos: IngresoEntrada,
+    request: Request,
+    response: Response,
+    contenedor: ContenedorDep,
+    ip: OrigenDep,
 ) -> IngresoSalida:
-    resultado = contenedor.iniciar_sesion.ejecutar(datos.nombre_usuario, datos.contrasena, ip)
-    config = contenedor.config
-    response.set_cookie(
-        config.cookie_sesion_nombre,
-        resultado.token,
-        max_age=int((resultado.expira_en - datetime.now(UTC)).total_seconds()),
-        httponly=True,
-        secure=config.cookie_segura,
-        samesite="strict",
-        path="/api",
+    resultado = contenedor.iniciar_sesion.ejecutar(
+        datos.nombre_usuario,
+        datos.contrasena,
+        ip,
+        recordar=datos.recordar,
+        navegador=describir_navegador(request.headers.get("user-agent")),
+    )
+    poner_cookie_sesion(
+        response, contenedor.config, resultado.token, resultado.expira_en, resultado.recordar
     )
     return IngresoSalida(
         usuario=UsuarioSalida.desde(resultado.usuario),
@@ -63,7 +66,14 @@ def iniciar_sesion(
 
 
 @router.get("/auth/me", responses=ERRORES)
-def sesion(sesion: SesionDep) -> SesionSalida:
+def sesion(
+    sesion: SesionDep, request: Request, response: Response, contenedor: ContenedorDep
+) -> SesionSalida:
+    # El client la pide al abrir la aplicación: la cookie de una sesión mantenida se pone al día
+    # aunque la última renovación haya ocurrido en una descarga o en el flujo de avisos.
+    token = request.cookies.get(contenedor.config.cookie_sesion_nombre)
+    if sesion.recordar and token and sesion.expira_en:
+        poner_cookie_sesion(response, contenedor.config, token, sesion.expira_en, recordar=True)
     return SesionSalida.desde(sesion)
 
 

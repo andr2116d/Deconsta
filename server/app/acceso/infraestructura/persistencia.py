@@ -299,6 +299,24 @@ class RepositorioUsuariosSql:
         )
 
 
+COLUMNAS_SESION = (
+    "id, usuario_id, token_huella, creada_en, expira_en, recordar, usada_en, navegador"
+)
+
+
+def _sesion(fila: Row[Any]) -> Sesion:
+    return Sesion(
+        fila.id,
+        fila.usuario_id,
+        fila.token_huella,
+        fila.creada_en,
+        fila.expira_en,
+        recordar=fila.recordar,
+        usada_en=fila.usada_en,
+        navegador=fila.navegador,
+    )
+
+
 class RepositorioSesionesSql:
     def __init__(self, conexion: Connection) -> None:
         self._conexion = conexion
@@ -306,8 +324,10 @@ class RepositorioSesionesSql:
     def agregar(self, sesion: Sesion) -> None:
         self._conexion.execute(
             text(
-                "INSERT INTO sesion (id, usuario_id, token_huella, creada_en, expira_en)"
-                " VALUES (:id, :usuario_id, :token_huella, :creada_en, :expira_en)"
+                "INSERT INTO sesion (id, usuario_id, token_huella, creada_en, expira_en,"
+                " recordar, usada_en, navegador)"
+                " VALUES (:id, :usuario_id, :token_huella, :creada_en, :expira_en, :recordar,"
+                " :usada_en, :navegador)"
             ),
             {
                 "id": sesion.id,
@@ -315,20 +335,30 @@ class RepositorioSesionesSql:
                 "token_huella": sesion.token_huella,
                 "creada_en": sesion.creada_en,
                 "expira_en": sesion.expira_en,
+                "recordar": sesion.recordar,
+                "usada_en": sesion.usada_en or sesion.creada_en,
+                "navegador": sesion.navegador,
             },
         )
 
     def vigente(self, token_huella: bytes, ahora: datetime) -> Sesion | None:
         fila = self._conexion.execute(
             text(
-                "SELECT id, usuario_id, token_huella, creada_en, expira_en FROM sesion"
+                f"SELECT {COLUMNAS_SESION} FROM sesion"
                 " WHERE token_huella = :huella AND revocada_en IS NULL AND expira_en > :ahora"
             ),
             {"huella": token_huella, "ahora": ahora},
         ).one_or_none()
-        if fila is None:
-            return None
-        return Sesion(fila.id, fila.usuario_id, fila.token_huella, fila.creada_en, fila.expira_en)
+        return _sesion(fila) if fila else None
+
+    def renovar(self, sesion_id: UUID, ahora: datetime, expira_en: datetime) -> None:
+        self._conexion.execute(
+            text(
+                "UPDATE sesion SET usada_en = :ahora, expira_en = GREATEST(expira_en, :expira_en)"
+                " WHERE id = :id AND revocada_en IS NULL"
+            ),
+            {"id": sesion_id, "ahora": ahora, "expira_en": expira_en},
+        )
 
     def revocar(self, sesion_id: UUID, ahora: datetime, motivo: str) -> None:
         self._conexion.execute(

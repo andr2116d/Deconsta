@@ -24,6 +24,8 @@ class IngresoEntrada(Entrada):
     # El valor por defecto vacío se valida: un campo ausente recibe el mismo mensaje que uno vacío.
     nombre_usuario: str = Field("", max_length=64, validate_default=True)
     contrasena: str = Field("", max_length=128, validate_default=True)
+    # Mantener la sesión iniciada en este dispositivo: se renueva con cada uso.
+    recordar: bool = True
 
     @field_validator("nombre_usuario")
     @classmethod
