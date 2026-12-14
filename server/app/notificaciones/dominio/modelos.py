@@ -79,6 +79,8 @@ class Suscripcion:
     endpoint: str
     p256dh: str
     auth: str
+    # La sesión que la registró: al cerrarse o vencer, el dispositivo deja de recibir avisos.
+    sesion_id: UUID | None = None
 
 
 @dataclass(frozen=True)
