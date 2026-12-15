@@ -841,6 +841,10 @@ flowchart LR
 - **Instancia:** CPU dedicada para el OCR (`c7i.2xlarge` por defecto), disco cifrado, IMDSv2 obligatorio y swap de respaldo. Los núcleos se reparten entre los procesos de los dos workers (`OCR_HILOS`).
 - **Secretos:** Terraform genera las tres claves de cifrado y la contraseña de Postgres; la aplicación usa un usuario IAM limitado a su bucket. Todo queda en el estado de Terraform, que nunca va al repositorio.
 - **Código:** se sube como `git archive` a un bucket de despliegue y la instancia lo construye al arrancar.
+- **Pagos desde el celular:** con `servicio_pagos_url` y `servicio_pagos_token`, el `.env` enciende
+  Pagar con Yape y la API llama por Tailscale al servicio de pagos de la Mac. La instancia está en
+  la red de Tailscale con `tag:deconsta-aws`, que solo puede entrar al puerto 8765 de la Mac
+  (Tailscale se instala aparte, por SSM; una instancia nueva lo necesita otra vez).
 - **Dominio:** `var.dominio` (por defecto `deconsta.andr2116d.online`) tiene su propia zona en Route 53,
   con un registro A a la IP elástica y un CAA que solo permite Let's Encrypt. El dominio padre la
   delega con los cuatro NS de `terraform output servidores_dns`; cuando resuelve, Caddy obtiene el

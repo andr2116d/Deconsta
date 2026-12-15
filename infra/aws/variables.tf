@@ -43,3 +43,21 @@ variable "dominio" {
   type        = string
   default     = "deconsta.andr2116d.online"
 }
+
+variable "servicio_pagos_url" {
+  description = "Servicio de pagos de la Mac donde está el celular, por Tailscale (http://<ip de la Mac>:8765). Vacío: Pagar con Yape queda apagado."
+  type        = string
+  default     = ""
+}
+
+variable "servicio_pagos_token" {
+  description = "Token del servicio de pagos: el mismo SERVICIO_PAGOS_TOKEN del .env de la Mac."
+  type        = string
+  default     = ""
+  sensitive   = true
+
+  validation {
+    condition     = var.servicio_pagos_token == "" || length(var.servicio_pagos_token) >= 24
+    error_message = "El token del servicio de pagos debe tener al menos 24 caracteres."
+  }
+}
