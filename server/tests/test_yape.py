@@ -18,7 +18,7 @@ from app.acceso.aplicacion.autenticar import SesionActiva
 from app.acceso.dominio.errores import SinPermiso
 from app.acceso.dominio.modelos import Rol, Usuario
 from app.pagos.dominio.modelos import EstadoComprobante
-from app.proveedores.dominio.modelos import CuentaBancaria, Moneda, TipoCuenta
+from app.proveedores.dominio.modelos import CuentaBancaria, Moneda, TarjetaVerificada, TipoCuenta
 from app.yape.aplicacion.yapeos import Yapeos
 from app.yape.dominio.errores import (
     BilleteraNoRegistrada,
@@ -47,7 +47,7 @@ from app.yape.dominio.modelos import (
     titular_coincide,
 )
 from app.yape.dominio.puertos import Elemento as ElementoGuia
-from app.yape.dominio.puertos import Indicacion
+from app.yape.dominio.puertos import Indicacion, OrigenTarjeta
 from app.yape.infraestructura.adb import CONSULTAS_POR_YAPEO, PAQUETE, CelularAdb
 
 AHORA = datetime(2026, 12, 14, 22, 16, tzinfo=UTC)
@@ -739,9 +739,30 @@ class CelularBcpFalso:
     transferencias: list[tuple[str, tuple[str, ...], str, str]] = field(default_factory=list)
     imagen: bytes = b"jpg"
     origenes: list[str] = field(default_factory=list)
+    # Las tarjetas del titular en su banca: lo que devuelve verificar_tarjeta, o el fallo.
+    tarjeta: TarjetaVerificada | None = None
+    fallo_tarjeta: FalloCelular | None = None
+    verificaciones: list[tuple[str, int, int, str, str, str]] = field(default_factory=list)
+    # Las cuentas del titular en su banca: número → nombre completo del titular.
+    titular_cuentas: dict[str, str] = field(default_factory=dict)
+    verificaciones_cuenta: list[tuple[str, str | None, str, str]] = field(default_factory=list)
 
     def conectado(self) -> bool:
         return True
+
+    def verificar_tarjeta(
+        self, numero: str, vence_mes: int, vence_anio: int, cvv: str, clave: str, pin: str
+    ) -> TarjetaVerificada | None:
+        self.verificaciones.append((numero, vence_mes, vence_anio, cvv, clave, pin))
+        if self.fallo_tarjeta is not None:
+            raise self.fallo_tarjeta
+        return self.tarjeta
+
+    def verificar_cuenta(self, numero: str, cci: str | None, clave: str, pin: str) -> str | None:
+        self.verificaciones_cuenta.append((numero, cci, clave, pin))
+        if self.fallo_tarjeta is not None:
+            raise self.fallo_tarjeta
+        return self.titular_cuentas.get(numero)
 
     def transferir(
         self,
@@ -766,12 +787,20 @@ class CuentasFalsas:
 
     cuenta_: CuentaBancaria | None = None
     clave_: str | None = None
+    clave_tarjeta_: str | None = None
+    origen_tarjeta_: OrigenTarjeta | None = None
 
     def cuenta(self, gerente_id: UUID) -> CuentaBancaria | None:
         return self.cuenta_
 
     def clave(self, gerente_id: UUID) -> str | None:
         return self.clave_
+
+    def clave_tarjeta(self, gerente_id: UUID) -> str | None:
+        return self.clave_tarjeta_
+
+    def origen_tarjeta(self, gerente_id: UUID) -> OrigenTarjeta | None:
+        return self.origen_tarjeta_
 
 
 def cuenta_bcp(numero: str = CUENTA_GERENTE, moneda: Moneda = Moneda.SOLES) -> CuentaBancaria:
@@ -828,7 +857,7 @@ def armar(
         celular_bcp=celular_bcp,
         cuentas=cuentas,
         verificador=sip,
-        nombres=NombresFalsos() if sip else None,
+        nombres=NombresFalsos(),
         lanzar=pendientes.append,
     )
     return Casos(casos, pendientes, celular, subida, billeteras, registro)
