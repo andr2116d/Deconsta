@@ -28,6 +28,7 @@ from app.pagos.infraestructura.http.errores import registrar_manejadores_pagos
 from app.proveedores.infraestructura.http.errores import registrar_manejadores_proveedores
 from app.reglas.infraestructura.http.errores import registrar_manejadores_reglas
 from app.reportes.infraestructura.http.errores import registrar_manejadores_reportes
+from app.yape.infraestructura.http.rutas import registrar_manejadores_yape
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +67,7 @@ def crear_app(config: Settings = settings, contenedor: Contenedor | None = None)
     registrar_manejadores_historial(app)
     registrar_manejadores_sobre(app)
     registrar_manejadores_proveedores(app)
+    registrar_manejadores_yape(app)
     # Antes que el de seguridad: así un 413 también lleva sus cabeceras. Solo la subida de
     # documentos y de comprobantes admite un archivo; el margen cubre las cabeceras del multipart.
     subida = Tope(TAMANO_MAXIMO + 64 * 1024, respuesta_archivo_grande)

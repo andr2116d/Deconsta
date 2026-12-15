@@ -16,6 +16,7 @@ from app.panel.infraestructura.http.rutas import router as panel
 from app.proveedores.infraestructura.http.rutas import router as proveedores
 from app.reglas.infraestructura.http.rutas import router as reglas
 from app.reportes.infraestructura.http.rutas import router as reportes
+from app.yape.infraestructura.http.rutas import router as yape
 
 router = APIRouter()
 router.include_router(acceso)
@@ -35,3 +36,4 @@ router.include_router(panel)
 router.include_router(reportes)
 router.include_router(seguridad)
 router.include_router(proveedores)
+router.include_router(yape)
