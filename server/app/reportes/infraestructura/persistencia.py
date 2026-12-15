@@ -1,5 +1,6 @@
-"""Consultas de Postgres para los reportes. Solo lee y no toca columnas cifradas: el titular y el
-código de pago no forman parte del reporte."""
+"""Consultas de Postgres para los reportes. Solo lee. De lo cifrado descifra solo el análisis del
+documento, para saber quién cobra cada deuda, y el nombre del proveedor con el mismo RUC: el
+titular y el código de pago no forman parte del reporte."""
 
 from datetime import date
 from types import TracebackType
@@ -10,6 +11,7 @@ from sqlalchemy import Connection, Engine, text
 
 from app.acceso.infraestructura.cifrado import CifradorDatos
 from app.deudas.infraestructura.persistencia import PAGO_VIGENTE
+from app.documentos.infraestructura.entidades import entidades_de
 from app.documentos.infraestructura.persistencia import RepositorioCuentasSql
 from app.reportes.dominio.modelos import CuotaReporte, EstadoCuotaReporte
 
@@ -23,34 +25,32 @@ def _estado(pago: str | None, vence_el: date, hoy: date) -> EstadoCuotaReporte:
 
 
 class RepositorioReportesSql:
-    def __init__(self, conexion: Connection) -> None:
+    def __init__(self, conexion: Connection, cifrador: CifradorDatos) -> None:
         self._conexion = conexion
+        self._cifrador = cifrador
 
     def cuotas_entre(
         self, gerente_id: UUID, desde: date, hasta: date, hoy: date
     ) -> list[CuotaReporte]:
-        return self._cuotas(
-            "c.vence_el BETWEEN :desde AND :hasta",
-            {"gerente_id": gerente_id, "desde": desde, "hasta": hasta},
-            hoy,
-        )
+        rango: dict[str, object] = {"desde": desde, "hasta": hasta}
+        return self._cuotas(gerente_id, "c.vence_el BETWEEN :desde AND :hasta", rango, hoy)
 
     def sin_pagar_antes(self, gerente_id: UUID, antes_de: date, hoy: date) -> list[CuotaReporte]:
         return self._cuotas(
-            "c.vence_el < :antes_de AND p.estado IS NULL",
-            {"gerente_id": gerente_id, "antes_de": antes_de},
-            hoy,
+            gerente_id, "c.vence_el < :antes_de AND p.estado IS NULL", {"antes_de": antes_de}, hoy
         )
 
     def _cuotas(
-        self, condicion: str, parametros: dict[str, object], hoy: date
+        self, gerente_id: UUID, condicion: str, parametros: dict[str, object], hoy: date
     ) -> list[CuotaReporte]:
         filas = self._conexion.execute(
             text(
                 "SELECT c.deuda_id, d.concepto, cat.nombre AS categoria, c.numero AS cuota,"
                 " (SELECT count(*) FROM cuota_deuda t WHERE t.deuda_id = d.id) AS cuotas,"
-                " c.importe, c.vence_el, p.estado AS pago, p.pagado_el, p.registrado_por"
+                " c.importe, c.vence_el, p.estado AS pago, p.pagado_el, p.registrado_por,"
+                " doc.id AS documento_id, doc.analisis_cifrado"
                 " FROM cuota_deuda c JOIN deuda d ON d.id = c.deuda_id"
+                " JOIN documento_deuda doc ON doc.id = d.documento_id"
                 " LEFT JOIN categoria cat ON cat.id = d.categoria_id"
                 # Una cuota tiene a lo más un pago vigente: los devueltos no cuentan.
                 " LEFT JOIN LATERAL (SELECT pago.estado, pago.pagado_el, pago.registrado_por"
@@ -60,8 +60,9 @@ class RepositorioReportesSql:
                 f" AND {condicion}"
                 " ORDER BY c.vence_el, d.concepto, c.numero"
             ),
-            parametros,
+            {**parametros, "gerente_id": gerente_id},
         ).all()
+        entidades = entidades_de(self._conexion, self._cifrador, gerente_id, filas)
         return [
             CuotaReporte(
                 deuda_id=f.deuda_id,
@@ -74,6 +75,7 @@ class RepositorioReportesSql:
                 estado=_estado(f.pago, f.vence_el, hoy),
                 pagado_el=f.pagado_el,
                 pagado_por=f.registrado_por,
+                entidad=entidades.get(f.deuda_id),
             )
             for f in filas
         ]
@@ -87,7 +89,7 @@ class UnidadReportesSql:
     def __enter__(self) -> Self:
         self._conexion = self._motor.connect()
         self._transaccion = self._conexion.begin()
-        self.reportes = RepositorioReportesSql(self._conexion)
+        self.reportes = RepositorioReportesSql(self._conexion, self._cifrador)
         self.cuentas = RepositorioCuentasSql(self._conexion, self._cifrador)
         return self
 

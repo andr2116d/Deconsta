@@ -9,6 +9,7 @@ from app.reportes.dominio.modelos import (
     CuotaReporte,
     EstadoCuotaReporte,
     ReporteMes,
+    ResumenEntidad,
     ResumenMes,
     SerieMensual,
 )
@@ -67,6 +68,8 @@ class CuotaReporteSalida(BaseModel):
     estado: EstadoCuotaReporte
     pagado_el: date | None
     pagado_por: str | None
+    # La `clave` de su fila en `entidades`; nula: «Otras».
+    entidad: str | None
 
     @classmethod
     def desde(cls, c: CuotaReporte, nombres: dict[UUID, str]) -> "CuotaReporteSalida":
@@ -81,6 +84,38 @@ class CuotaReporteSalida(BaseModel):
             estado=c.estado,
             pagado_el=c.pagado_el,
             pagado_por=nombres.get(c.pagado_por) if c.pagado_por else None,
+            entidad=c.entidad.clave if c.entidad else None,
+        )
+
+
+class ResumenEntidadSalida(BaseModel):
+    """Lo de una entidad en el mes. `clave`, `nombre` y `ruc` nulos: «Otras», las deudas cuyo
+    documento no dice quién cobra. `proveedor`: es uno de los proveedores registrados."""
+
+    clave: str | None
+    nombre: str | None
+    ruc: str | None
+    proveedor: bool
+    total: str
+    pagado: str
+    por_pagar: str
+    vencido: str
+    cuotas: int
+    cuotas_pagadas: int
+
+    @classmethod
+    def desde(cls, r: ResumenEntidad) -> "ResumenEntidadSalida":
+        return cls(
+            clave=r.entidad.clave if r.entidad else None,
+            nombre=r.entidad.nombre if r.entidad else None,
+            ruc=r.entidad.ruc if r.entidad else None,
+            proveedor=r.entidad.proveedor if r.entidad else False,
+            total=_soles(r.total),
+            pagado=_soles(r.pagado),
+            por_pagar=_soles(r.por_pagar),
+            vencido=_soles(r.vencido),
+            cuotas=r.cuotas,
+            cuotas_pagadas=r.cuotas_pagadas,
         )
 
 
@@ -88,6 +123,8 @@ class ReporteMesSalida(BaseModel):
     hoy: date
     resumen: ResumenMesSalida
     cuotas: list[CuotaReporteSalida]
+    # De la que suma más a la que suma menos; «Otras» al final.
+    entidades: list[ResumenEntidadSalida]
 
     @classmethod
     def desde(cls, reporte: ReporteMes) -> "ReporteMesSalida":
@@ -95,6 +132,7 @@ class ReporteMesSalida(BaseModel):
             hoy=reporte.hoy,
             resumen=ResumenMesSalida.desde(reporte.resumen),
             cuotas=[CuotaReporteSalida.desde(c, reporte.nombres) for c in reporte.cuotas],
+            entidades=[ResumenEntidadSalida.desde(e) for e in reporte.entidades],
         )
 
 

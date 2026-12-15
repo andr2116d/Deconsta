@@ -53,6 +53,9 @@ def test_el_resumen_del_gerente_trae_lo_que_espera_su_decision(
     }
     [cuota] = resumen["cuotas"]
     assert (cuota["deuda_id"], cuota["pedido"], cuota["devuelta"]) == (por_pagar["id"], None, None)
+    # Quién la cobra (el emisor leído del documento) y cuándo se registró.
+    assert cuota["entidad"] == LEIDO.emisor
+    assert cuota["registrada_en"] == por_pagar["creado_en"]
     # El pago por verificar cuenta en el mes aunque no esté confirmado; nada se pagó ni venció.
     assert resumen["mes"] == {
         "total": str(Decimal(cuota["importe"]) + Decimal(pagada_["pago"]["importe"])),

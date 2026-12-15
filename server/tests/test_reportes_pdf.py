@@ -1,6 +1,7 @@
 """El reporte mensual sin base de datos: sus cifras, el mes que se pide y su PDF."""
 
 import io
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from uuid import uuid4
@@ -9,6 +10,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from pypdf import PdfReader
 
+from app.documentos.dominio.entidad import Entidad
 from app.reportes.aplicacion.reportes import mes_de
 from app.reportes.dominio.errores import MesInvalido
 from app.reportes.dominio.modelos import (
@@ -16,6 +18,7 @@ from app.reportes.dominio.modelos import (
     EstadoCuotaReporte,
     ReporteMes,
     ResumenMes,
+    por_entidad,
 )
 from app.reportes.infraestructura.pdf import nombre_archivo, nombre_mes, pdf_del_reporte
 
@@ -145,3 +148,43 @@ def test_el_pdf_lo_cuenta_en_una_frase_y_separa_lo_que_falta_de_lo_pagado() -> N
         "Comparado con noviembre",
     ):
         assert esperado in plano, esperado
+
+
+def test_la_entidad_se_reconoce_por_su_ruc_o_su_nombre_y_se_ordena_por_lo_que_suma() -> None:
+    assert Entidad.leida("  Hidrandina   S.A. ", "201-3202-3540") == Entidad(
+        "ruc:20132023540", "Hidrandina S.A.", "20132023540"
+    )
+    sedapal = Entidad.leida("SEDAPAL S.A.", None)
+    otra_vez = Entidad.leida("Sedapal  s.a.", "")
+    # Mismo emisor aunque se lea distinto: misma clave, y se muestra como se leyó.
+    assert sedapal and otra_vez and sedapal.clave == otra_vez.clave
+    assert (sedapal.nombre, otra_vez.nombre) == ("SEDAPAL S.A.", "Sedapal s.a.")
+    assert Entidad.leida(None, None) is None and Entidad.leida("  ", " - ") is None
+
+    hidrandina = Entidad.leida("Hidrandina", "20132023540")
+    luz, agua, internet, prestamo = CUOTAS
+    filas = por_entidad(
+        [
+            replace(luz, entidad=hidrandina),
+            replace(agua, entidad=sedapal),
+            internet,
+            replace(prestamo, entidad=sedapal),
+        ]
+    )
+    assert [(f.entidad.nombre if f.entidad else None, f.total, f.pagado) for f in filas] == [
+        ("SEDAPAL S.A.", Decimal("1312.30"), Decimal("62.30")),
+        ("Hidrandina", Decimal("182.40"), Decimal("182.40")),
+        (None, Decimal("129.00"), Decimal("0")),
+    ]
+
+
+def test_el_pdf_dice_a_quien_se_paga() -> None:
+    hidrandina = Entidad("ruc:20132023540", "Hidrandina", "20132023540", proveedor=True)
+    cuotas = [replace(c, entidad=hidrandina) if "Luz" in c.concepto else c for c in CUOTAS]
+    _, leido = texto(pdf_del_reporte(reporte(cuotas), datetime.now(UTC), ZoneInfo("America/Lima")))
+    plano = " ".join(leido.replace("\xa0", " ").split())
+    assert "A quién se paga" in plano
+    assert "Hidrandina 100% S/ 182.40" in plano and "Otras entidades" in plano
+    # Sin ninguna entidad leída, la sección no dice nada y no aparece.
+    _, sin = texto(pdf_del_reporte(reporte(CUOTAS), datetime.now(UTC), ZoneInfo("America/Lima")))
+    assert "A quién se paga" not in sin

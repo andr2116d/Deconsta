@@ -1,7 +1,8 @@
 """Rutas del reporte mensual, solo para el gerente (403 SIN_PERMISO).
 
 `GET /reportes/mensual`: los doce meses que terminan en el actual, para el gráfico.
-`GET /reportes/mensual/{mes}`: las cuotas que vencen en el mes «AAAA-MM» con su estado.
+`GET /reportes/mensual/{mes}`: las cuotas que vencen en el mes «AAAA-MM» con su estado, y sus
+cifras por entidad (quien cobra cada deuda).
 `GET /reportes/mensual/{mes}/pdf`: el mismo reporte en PDF, para descargar.
 `POST /reportes/mensual/{mes}/correo`: el PDF por correo, al gerente o a las direcciones de `para`.
 

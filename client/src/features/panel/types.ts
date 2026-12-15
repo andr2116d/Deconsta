@@ -29,6 +29,10 @@ export interface CuotaPanel {
   pedido: { id: string; asistente_id: string; asistente: string; nota: string | null } | null
   /** El motivo con que el gerente devolvió su último pago; null si no se devolvió. */
   devuelta: string | null
+  /** Cuándo se registró la deuda (fecha y hora ISO). */
+  registrada_en: string | null
+  /** Quién la cobra: el proveedor registrado o el emisor del documento; null si no se sabe. */
+  entidad: string | null
 }
 
 /** Las cuotas que vencen en el mes en curso, y lo que sigue sin pagarse de meses anteriores. */
