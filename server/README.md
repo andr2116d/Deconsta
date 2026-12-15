@@ -219,6 +219,23 @@ simulacro recorre todo y se detiene antes de «Yapear» (pide la clave sin mostr
 uv run python -m app.yape.infraestructura.adb 974772906 1.00
 ```
 
+#### En producción: el servicio de pagos de la Mac
+
+En AWS no hay celular. La Mac donde está conectado corre el **servicio de pagos**
+(`app/yape/infraestructura/servicio.py`), lo único que maneja ADB, y la API le encarga cada
+operación por Tailscale con un token (`app/yape/infraestructura/remoto.py`): yapear, plinear,
+transferir o leer el titular en Sip. La API crea la operación con un id propio (repetir el pedido
+no paga dos veces) y la consulta cada segundo hasta que termina; si el servicio deja de responder a
+mitad de un pago, el envío queda en duda. Las claves del gerente viajan en cada operación y no se
+guardan en la Mac; la de Sip sí vive allí (`SIP_CLAVE`).
+
+- Mac: `SERVICIO_PAGOS_TOKEN` (y `SIP_CLAVE`) en su `.env`, y
+  `uv run uvicorn app.yape.infraestructura.servicio:crear_desde_configuracion --factory --host <ip de Tailscale> --port 8765`.
+- En la API: `YAPE_HABILITADO` encendido, `SERVICIO_PAGOS_URL` con la dirección de la Mac en
+  Tailscale (puerto 8765) y el mismo `SERVICIO_PAGOS_TOKEN`. En producción no arranca habilitada
+  sin ellos: ADB nunca corre en el servidor.
+- Tailscale deja entrar a la EC2 (`tag:deconsta-aws`) solo al puerto 8765 de la Mac.
+
 #### La billetera del gerente se verifica en Sip
 
 Con el celular de pagos, una billetera nueva (o con otro número) se guarda solo si es del gerente.
