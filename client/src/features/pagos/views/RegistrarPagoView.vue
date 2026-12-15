@@ -7,6 +7,7 @@ import { cuandoVence } from '@/features/calendario/fechas'
 import { ACEPTAR } from '@/features/deudas/composables/useAnalisisDocumento'
 import { formatearFecha, nombresLugares, textoVencida } from '@/features/deudas/catalogo'
 import { formatearSoles } from '@/features/reglas/importes'
+import PagarConYape from '@/features/yape/components/PagarConYape.vue'
 import { ErrorApi } from '@/shared/api/http'
 import BaseAviso from '@/shared/components/BaseAviso.vue'
 import BaseBoton from '@/shared/components/BaseBoton.vue'
@@ -277,6 +278,13 @@ onMounted(cargar)
             · {{ formatearFecha(cuota.vence_el) }}
           </p>
         </article>
+
+        <PagarConYape
+          v-if="rol === 'asistente' && !bloqueado && !moraEspera && !vouchers.length"
+          :deuda-id="cuota.deuda_id"
+          :cuota="cuota.cuota"
+          @pagado="(registrado) => (pago = registrado)"
+        />
 
         <BaseAviso
           v-if="cuota.devuelto_por && !bloqueado"
