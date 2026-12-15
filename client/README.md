@@ -177,9 +177,9 @@ Solo para la gerencia. Un solo gráfico de barras con dos niveles. Primero, el t
 pagar en cada mes del último año (lo pagado, lo que aún está a tiempo y lo vencido); cada barra
 muestra sus cifras al pasar el cursor o enfocarla. Al tocar un mes, el mismo gráfico pasa a una
 barra por entidad (a quién se le paga en ese mes, con lo pagado y lo que falta) y, al tocar una
-entidad, se queda con ella. El estado en barras, las cifras y la tabla de abajo siguen a lo elegido:
-el año, el mes o la entidad. Lo elegido va en la dirección (`/reportes?mes=AAAA-MM&entidad=…`), así
-que Atrás o Escape vuelven un nivel y el foco regresa a la barra del mes.
+entidad, se queda con ella. La tabla de abajo sigue a lo elegido: el año, el mes o la entidad. Lo
+elegido va en la dirección (`/reportes?mes=AAAA-MM&entidad=…`), así que Atrás o Escape vuelven un
+nivel y el foco regresa a la barra del mes.
 
 «Detalle y PDF» lleva a `/reportes/AAAA-MM`: cada cuota con su entidad, su estado y quién la pagó,
 la búsqueda (por concepto, entidad o categoría), la navegación entre meses, la descarga del reporte
