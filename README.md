@@ -287,7 +287,7 @@ verificación, mora e historial.
 
 **Lo que deliberadamente no hace:**
 
-- **No mueve dinero.** El pago se hace por el canal de siempre (agente, banca, billetera) y Deconsta lo respalda y verifica. No se conecta con bancos.
+- **No mueve dinero.** El pago se hace por el canal de siempre (agente, banca, billetera) y Deconsta lo respalda y verifica. No se conecta con bancos. La excepción es **Pagar con Yape**, que solo se habilita en la PC del gerente: el gerente registra su Yape en su billetera digital y sus asistentes pagan a los proveedores registrados con Yape, mientras Deconsta maneja por ADB la app de Yape de su celular (ver [server/README.md](server/README.md#pagar-con-yape-solo-local)).
 - **No es multiempresa todavía.** Cada despliegue sirve a un gerente y su equipo.
 - **No es contabilidad.** No emite comprobantes electrónicos ni declara impuestos.
 

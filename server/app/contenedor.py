@@ -153,9 +153,12 @@ from app.reportes.infraestructura.pdf import nombre_archivo, pdf_del_reporte
 from app.reportes.infraestructura.persistencia import UnidadReportesSql
 from app.yape.aplicacion.yapeos import Yapeos
 from app.yape.infraestructura.adb import CelularAdb
+from app.yape.infraestructura.bbva import CelularBbva
+from app.yape.infraestructura.bcp import CelularBcp
 from app.yape.infraestructura.destinos import BuscadorDestinosSql
 from app.yape.infraestructura.guia import guia_de
 from app.yape.infraestructura.persistencia import BilleterasSql, CuentasBancoSql, NombresSql
+from app.yape.infraestructura.sip import CelularSip
 
 
 def ahora_utc() -> datetime:
@@ -418,7 +421,25 @@ class Contenedor:
             ConsultarComprobante(*pagos),
             RegistrarPago(*pagos),
             reloj,
+            celular_plin=CelularBbva(
+                adb=config.yape_adb, serial=config.yape_serial, guia=guia_de(config)
+            )
+            if config.yape_habilitado
+            else None,
+            celular_bcp=CelularBcp(
+                adb=config.yape_adb, serial=config.yape_serial, guia=guia_de(config)
+            )
+            if config.yape_habilitado
+            else None,
             cuentas=CuentasBancoSql(motor, cifrador),
+            verificador=CelularSip(
+                clave=config.sip_clave.get_secret_value() if config.sip_clave else None,
+                adb=config.yape_adb,
+                serial=config.yape_serial,
+                guia=guia_de(config),
+            )
+            if config.yape_habilitado
+            else None,
             nombres=NombresSql(unidad),
         )
 
