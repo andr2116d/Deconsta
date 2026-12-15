@@ -43,6 +43,7 @@ const REPORTE = {
       estado: 'pagada',
       pagado_el: '2026-12-04',
       pagado_por: 'Lucía Vega',
+      entidad: 'ruc:20132023540',
     },
     {
       deuda_id: 'agua',
@@ -55,6 +56,33 @@ const REPORTE = {
       estado: 'pendiente',
       pagado_el: null,
       pagado_por: null,
+      entidad: null,
+    },
+  ],
+  entidades: [
+    {
+      clave: 'ruc:20132023540',
+      nombre: 'Hidrandina',
+      ruc: '20132023540',
+      proveedor: true,
+      total: '182.40',
+      pagado: '182.40',
+      por_pagar: '0.00',
+      vencido: '0.00',
+      cuotas: 1,
+      cuotas_pagadas: 1,
+    },
+    {
+      clave: null,
+      nombre: null,
+      ruc: null,
+      proveedor: false,
+      total: '50.00',
+      pagado: '0.00',
+      por_pagar: '50.00',
+      vencido: '0.00',
+      cuotas: 1,
+      cuotas_pagadas: 0,
     },
   ],
 }
@@ -107,11 +135,14 @@ describe('ReportesView', () => {
     document.body.innerHTML = ''
   })
 
-  it('grafica los doce meses y cada barra lleva al detalle de su mes', async () => {
-    simularApi({ '/reportes/mensual': () => respuesta(200, SERIE) })
+  it('grafica los doce meses y al tocar uno muestra a quién se le paga', async () => {
+    simularApi({
+      '/reportes/mensual': () => respuesta(200, SERIE),
+      '/reportes/mensual/2026-12': () => respuesta(200, REPORTE),
+    })
     const { vista, router } = await montar('/reportes')
 
-    const barras = vista.findAll('ol[aria-label="Meses"] a')
+    const barras = vista.findAll('ol[aria-label="Meses"] button')
     expect(barras).toHaveLength(12)
     expect(barras[10]?.attributes('aria-label')?.replace(/\s/g, ' ')).toBe(
       'Noviembre de 2026: S/ 300.00 en 2 cuotas, S/ 200.00 pagado y S/ 100.00 por pagar, ' +
@@ -122,7 +153,57 @@ describe('ReportesView', () => {
 
     await barras[11]?.trigger('click')
     await flushPromises()
-    expect(router.currentRoute.value.fullPath).toBe('/reportes/2026-12')
+    expect(router.currentRoute.value.fullPath).toBe('/reportes?mes=2026-12')
+    expect(vista.get('#titulo-grafico').text()).toBe('A quién se paga en diciembre de 2026')
+    const texto = () => vista.text().replace(/\s/g, ' ')
+    // Las cifras y el estado pasan a ser las del mes.
+    expect(texto()).toContain('Total a pagar')
+    expect(texto()).toContain('Estado: Diciembre de 2026')
+    const entidades = () => vista.findAll('ol[aria-label="Entidades"] button')
+    expect(entidades().map((e) => e.text().split('S/')[0]?.trim())).toEqual([
+      'Hidrandina Proveedor',
+      'Otras entidades',
+    ])
+    expect(vista.findAll('tbody tr')).toHaveLength(2)
+
+    // Al elegir una entidad, todo se queda con lo suyo; al tocarla otra vez, se suelta.
+    await entidades()[0]?.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ mes: '2026-12', entidad: 'ruc:20132023540' })
+    expect(entidades()[0]?.attributes('aria-pressed')).toBe('true')
+    expect(texto()).toContain('Cuotas de Hidrandina en diciembre de 2026')
+    expect(vista.findAll('tbody tr').map((f) => f.text())).toEqual([
+      expect.stringContaining('Luz de la casa'),
+    ])
+    expect(texto()).toContain('100% del total, 1 de 1 cuotas')
+    await entidades()[0]?.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ mes: '2026-12' })
+
+    // Volver regresa al gráfico de los meses, con el foco en el mes de donde se vino.
+    await vista.get('button[aria-label="Volver a todos los meses"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/reportes')
+    expect(document.activeElement?.getAttribute('data-mes')).toBe('2026-12')
+    expect(texto()).toContain('Total del año')
+  })
+
+  it('abre el mes de la dirección y pasa al mes anterior', async () => {
+    const api = simularApi({
+      '/reportes/mensual': () => respuesta(200, SERIE),
+      '/reportes/mensual/2026-12': () => respuesta(200, REPORTE),
+      '/reportes/mensual/2026-11': () =>
+        respuesta(200, { ...REPORTE, resumen: SERIE.meses[10], cuotas: [], entidades: [] }),
+    })
+    const { vista, router } = await montar('/reportes?mes=2026-12')
+
+    expect(vista.findAll('ol[aria-label="Entidades"] button')).toHaveLength(2)
+    expect(vista.find('button[aria-label="Ver Enero de 2027"]').exists()).toBe(false)
+    await vista.get('button[aria-label="Ver Noviembre de 2026"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ mes: '2026-11' })
+    expect(vista.text()).toContain('Ninguna deuda registrada vence en este mes.')
+    expect(api).toHaveBeenCalledWith('/api/v1/reportes/mensual/2026-11', expect.anything())
   })
 
   it('si falla la carga ofrece volver a intentar', async () => {
@@ -156,6 +237,8 @@ describe('ReporteMesView', () => {
     expect(filas[0]).toContain('Luz de la casa')
     expect(filas[0]).toContain('Pagada')
     expect(filas[0]).toContain('por Lucía Vega')
+    expect(filas[0]).toContain('Hidrandina')
+    expect(filas[1]).toContain('Otras entidades')
     expect(filas[1]).toContain('cuota 2 de 6')
     expect(filas[1]).toContain('Pendiente')
     expect(vista.text()).toContain('78%')
@@ -177,6 +260,8 @@ describe('ReporteMesView', () => {
     const { vista, router } = await montar('/reportes/2026-12')
 
     await vista.get('input[type="search"]').setValue('lúz')
+    expect(vista.findAll('tbody tr').map((f) => f.text())).toHaveLength(1)
+    await vista.get('input[type="search"]').setValue('hidrandina')
     expect(vista.findAll('tbody tr').map((f) => f.text())).toHaveLength(1)
     await vista.get('input[type="search"]').setValue('')
 
