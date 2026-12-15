@@ -13,7 +13,8 @@ confirmado, porque el yapeo lo hizo Deconsta mismo.
 
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from uuid import UUID, uuid4
 
 from app.acceso.aplicacion.autenticar import SesionActiva
@@ -28,7 +29,23 @@ from app.pagos.aplicacion.pagos import (
     SubirComprobante,
 )
 from app.pagos.dominio.modelos import EstadoComprobante, Proposito
-from app.proveedores.dominio.modelos import Billetera, Moneda, es_bcp, validar_billetera
+from app.proveedores.dominio.errores import (
+    CuentaAjena,
+    DatosCuentaInvalidos,
+    DatosTarjetaInvalidos,
+    TarjetaAjena,
+    VerificacionCuentaFallida,
+    VerificacionTarjetaFallida,
+)
+from app.proveedores.dominio.modelos import (
+    Billetera,
+    CuentaBancaria,
+    DatosTarjeta,
+    Moneda,
+    TarjetaVerificada,
+    es_bcp,
+    validar_billetera,
+)
 from app.yape.dominio.errores import (
     MOTIVOS_VISIBLES,
     BilleteraNoRegistrada,
@@ -169,19 +186,12 @@ class Yapeos:
             raise VerificacionFallida("Completa tus nombres y apellidos en Mis datos.")
         # El PIN del celular es la clave de Yape del gerente.
         pin = (clave if tipo == "yape" else None) or self._billeteras.clave(gerente_id, "yape")
-        with self._candado:
-            if self._verificando or any(not y.terminado for y in self._yapeos.values()):
-                raise YapeoEnCurso(
-                    "Estamos procesando un pago. Espera a que termine e inténtalo otra vez."
-                )
-            self._verificando = True
-        try:
-            resultado = self._verificador.titular_de(numero, pin or "")
-        except FalloCelular as error:
-            logger.warning("Verificación de billetera detenida: %s", error.codigo)
-            raise VerificacionFallida() from error
-        finally:
-            self._verificando = False
+        with self._celular_libre():
+            try:
+                resultado = self._verificador.titular_de(numero, pin or "")
+            except FalloCelular as error:
+                logger.warning("Verificación de billetera detenida: %s", error.codigo)
+                raise VerificacionFallida() from error
         medio = "Yape" if tipo == "yape" else "Plin"
         if resultado.nombre is None:
             raise DatosBilleteraInvalidos(
@@ -198,6 +208,112 @@ class Yapeos:
                     "Verifica el número."
                 }
             )
+
+    @contextmanager
+    def _celular_libre(self) -> Iterator[None]:
+        """El celular hace una cosa a la vez: una verificación no empieza durante un pago ni
+        durante otra verificación."""
+        with self._candado:
+            if self._verificando or any(not y.terminado for y in self._yapeos.values()):
+                raise YapeoEnCurso(
+                    "Estamos procesando un pago. Espera a que termine e inténtalo otra vez."
+                )
+            self._verificando = True
+        try:
+            yield
+        finally:
+            self._verificando = False
+
+    def verificar_tarjeta(
+        self, gerente_id: UUID, tarjeta: DatosTarjeta, clave: str | None
+    ) -> TarjetaVerificada | None:
+        """Que la tarjeta esté entre las del gerente en su banca por internet (hoy, el BCP), con
+        el mismo número, vencimiento y código, y que el titular de esa banca sea el gerente (sus
+        nombres y apellidos de Mis datos). Sin el celular de pagos no se verifica. Lo que ve
+        el gerente nunca nombra al banco ni al celular: solo «el servicio»."""
+        celular_bcp = self._celular_bcp
+        if celular_bcp is None:
+            return None
+        cuenta = self._cuentas.cuenta(gerente_id) if self._cuentas else None
+        clave = (
+            clave
+            or (self._cuentas.clave_tarjeta(gerente_id) if self._cuentas else None)
+            or (
+                self._cuentas.clave(gerente_id)
+                if self._cuentas and cuenta is not None and es_bcp(cuenta.banco)
+                else None
+            )
+        )
+        if clave is None:
+            raise DatosTarjetaInvalidos(
+                campos={"clave": "Escribe la clave con la que entras a tu banca por internet."}
+            )
+        nombre = self._nombres.nombre_completo(gerente_id) if self._nombres else None
+        if not nombre:
+            raise VerificacionTarjetaFallida("Completa tus nombres y apellidos en Mis datos.")
+        pin = self._billeteras.clave(gerente_id, "yape") or ""
+        with self._celular_libre():
+            try:
+                verificada = celular_bcp.verificar_tarjeta(
+                    tarjeta.numero, tarjeta.vence_mes, tarjeta.vence_anio, tarjeta.cvv, clave, pin
+                )
+            except FalloCelular as error:
+                logger.warning("Verificación de tarjeta detenida: %s", error.codigo)
+                if error.codigo == "CLAVE_RECHAZADA":
+                    raise DatosTarjetaInvalidos(
+                        campos={
+                            "clave": "El servicio no aceptó tu clave de internet. Revísala; no la "
+                            "volvimos a intentar para que no se bloquee."
+                        }
+                    ) from error
+                raise VerificacionTarjetaFallida() from error
+        # La tarjeta está en esa banca, y la banca debe ser del gerente: su titular, el de Mis
+        # datos. No se dice a nombre de quién está.
+        if verificada is None or not titular_coincide(verificada.titular or "", (nombre,)):
+            raise TarjetaAjena()
+        return TarjetaVerificada(verificada.cuenta_ultimos, verificada.cuenta_nombre)
+
+    def verificar_cuenta(self, gerente_id: UUID, cuenta: CuentaBancaria, clave: str | None) -> bool:
+        """Que la cuenta del BCP esté entre las del gerente en su banca, por su número (y su CCI)
+        y que el titular de esa banca sea el gerente. Solo el BCP; sin el celular de pagos, False
+        (queda sin verificar). Como con la tarjeta, nunca se nombra al banco ni al celular."""
+        celular_bcp = self._celular_bcp
+        if celular_bcp is None or not es_bcp(cuenta.banco):
+            return False
+        guardada = self._cuentas.cuenta(gerente_id) if self._cuentas else None
+        clave = (
+            clave
+            or (
+                self._cuentas.clave(gerente_id)
+                if self._cuentas and guardada is not None and es_bcp(guardada.banco)
+                else None
+            )
+            or (self._cuentas.clave_tarjeta(gerente_id) if self._cuentas else None)
+        )
+        if clave is None:
+            raise DatosCuentaInvalidos(
+                campos={"clave": "Escribe la clave con la que entras a tu banca por internet."}
+            )
+        nombre = self._nombres.nombre_completo(gerente_id) if self._nombres else None
+        if not nombre:
+            raise VerificacionCuentaFallida("Completa tus nombres y apellidos en Mis datos.")
+        pin = self._billeteras.clave(gerente_id, "yape") or ""
+        with self._celular_libre():
+            try:
+                titular = celular_bcp.verificar_cuenta(cuenta.numero, cuenta.cci, clave, pin)
+            except FalloCelular as error:
+                logger.warning("Verificación de cuenta detenida: %s", error.codigo)
+                if error.codigo == "CLAVE_RECHAZADA":
+                    raise DatosCuentaInvalidos(
+                        campos={
+                            "clave": "El servicio no aceptó tu clave de internet. Revísala; no la "
+                            "volvimos a intentar para que no se bloquee."
+                        }
+                    ) from error
+                raise VerificacionCuentaFallida() from error
+        if titular is None or not titular_coincide(titular, (nombre,)):
+            raise CuentaAjena()
+        return True
 
     def quitar_billetera(self, sesion: SesionActiva, tipo: str) -> None:
         if not self._billeteras.quitar(self._gerente(sesion), tipo):
@@ -228,13 +344,7 @@ class Yapeos:
         if medio == "bcp":
             if self._celular_bcp is None or self._cuentas is None:
                 return False
-            cuenta = self._cuentas.cuenta(gerente_id)
-            return (
-                cuenta is not None
-                and es_bcp(cuenta.banco)
-                and cuenta.moneda is Moneda.SOLES
-                and self._cuentas.clave(gerente_id) is not None
-            )
+            return self._origen_bcp(gerente_id) is not None
         if medio == "plin" and self._celular_plin is None:
             return False
         return self._billeteras.clave(gerente_id, medio) is not None
@@ -322,25 +432,36 @@ class Yapeos:
             "vez en un momento."
         )
 
-    def _transferencia(self, gerente_id: UUID, destino: Destino, pin: str) -> Pagador:
-        """A terceros BCP: de la cuenta del BCP del gerente, en soles, a la del proveedor."""
-        celular_bcp = self._celular_bcp
-        cuenta = self._cuentas.cuenta(gerente_id) if self._cuentas else None
-        clave = self._cuentas.clave(gerente_id) if self._cuentas else None
+    def _origen_bcp(self, gerente_id: UUID) -> tuple[str, str] | None:
+        """De dónde sale una transferencia BCP y con qué clave: la cuenta del BCP en soles que
+        registró el gerente o, si no registró ninguna, la asociada a su tarjeta verificada. Cada
+        medio sirve por sí solo."""
+        if self._cuentas is None:
+            return None
+        cuenta = self._cuentas.cuenta(gerente_id)
+        clave = self._cuentas.clave(gerente_id)
         if (
-            celular_bcp is None
-            or cuenta is None
-            or clave is None
-            or not es_bcp(cuenta.banco)
-            or cuenta.moneda is not Moneda.SOLES
+            cuenta is not None
+            and clave is not None
+            and es_bcp(cuenta.banco)
+            and cuenta.moneda is Moneda.SOLES
         ):
+            return cuenta.numero, clave
+        tarjeta = self._cuentas.origen_tarjeta(gerente_id)
+        return (tarjeta.cuenta_ultimos, tarjeta.clave) if tarjeta else None
+
+    def _transferencia(self, gerente_id: UUID, destino: Destino, pin: str) -> Pagador:
+        """A terceros BCP: de la cuenta del gerente en soles a la del proveedor."""
+        celular_bcp = self._celular_bcp
+        elegido = self._origen_bcp(gerente_id)
+        if celular_bcp is None or elegido is None:
             raise YapeSinConfigurar(
-                "Tu gerente aún no registró su cuenta del BCP en soles con su clave de internet en "
-                "Medios de pago."
+                "Tu gerente aún no registró en Medios de pago su cuenta del BCP en soles, o una "
+                "tarjeta verificada, con su clave de internet."
             )
-        if cuenta.numero == destino.numero:
+        origen, clave = elegido
+        if origen == destino.numero:
             raise CuentaPropia()
-        origen = cuenta.numero
         return lambda avance: celular_bcp.transferir(
             destino.numero, destino.importe, destino.titulares, origen, clave, pin, avance
         )

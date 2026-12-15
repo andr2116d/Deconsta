@@ -61,6 +61,8 @@ def tarjeta(t: TarjetaGuardada | None) -> dict[str, Any]:
             "titular": t.titular,
             "vence_mes": t.vence_mes,
             "vence_anio": t.vence_anio,
+            "verificada": t.verificada,
+            "con_clave": t.con_clave,
             "registrada_en": t.registrada_en.isoformat(),
         }
         if t
@@ -77,6 +79,7 @@ def cuenta_pago(c: CuentaGuardada | None) -> dict[str, Any]:
             "numero": c.cuenta.numero,
             "cci": c.cuenta.cci,
             "con_clave": c.con_clave,
+            "verificada": c.verificada,
             "registrada_en": c.registrada_en.isoformat(),
         }
         if c

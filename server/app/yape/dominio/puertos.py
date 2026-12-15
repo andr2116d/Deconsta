@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Literal, Protocol
 from uuid import UUID
 
-from app.proveedores.dominio.modelos import CuentaBancaria
+from app.proveedores.dominio.modelos import CuentaBancaria, TarjetaVerificada
 from app.yape.dominio.modelos import (
     BilleteraGuardada,
     Constancia,
@@ -64,6 +64,19 @@ class CelularBcp(Protocol):
         `clave` es la clave de internet; `pin` desbloquea el celular."""
         ...
 
+    def verificar_tarjeta(
+        self, numero: str, vence_mes: int, vence_anio: int, cvv: str, clave: str, pin: str
+    ) -> TarjetaVerificada | None:
+        """Busca la tarjeta entre las del titular de la banca por internet, sin mover dinero:
+        primero por sus 4 últimos dígitos y solo en las que coinciden compara el número completo,
+        el vencimiento y el código. None si no es suya. Lanza FalloCelular si no lo pudo leer."""
+        ...
+
+    def verificar_cuenta(self, numero: str, cci: str | None, clave: str, pin: str) -> str | None:
+        """El nombre completo del titular de la banca si la cuenta está entre las suyas (mismo
+        número y, si se dio, mismo CCI); None si no. Lanza FalloCelular si no lo pudo leer."""
+        ...
+
 
 class BuscadorDestinos(Protocol):
     def destinos(self, gerente_id: UUID, deuda_id: UUID, cuota: int | None) -> list[Destino]:
@@ -105,12 +118,31 @@ class NombresGerente(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class OrigenTarjeta:
+    """La cuenta asociada a la tarjeta verificada del gerente (sus 4 últimos dígitos) y la clave
+    de internet con la que se entra a su banco."""
+
+    cuenta_ultimos: str
+    clave: str
+
+
 class CuentasBanco(Protocol):
-    """La cuenta bancaria del gerente y su clave de internet, para transferir desde el celular."""
+    """La cuenta bancaria del gerente y su clave de internet, para transferir desde el celular;
+    o, sin cuenta, la asociada a su tarjeta verificada."""
 
     def cuenta(self, gerente_id: UUID) -> CuentaBancaria | None: ...
 
     def clave(self, gerente_id: UUID) -> str | None: ...
+
+    def clave_tarjeta(self, gerente_id: UUID) -> str | None:
+        """La clave de internet guardada con la tarjeta."""
+        ...
+
+    def origen_tarjeta(self, gerente_id: UUID) -> OrigenTarjeta | None:
+        """Si la tarjeta está verificada y asociada a una cuenta en soles, esa cuenta y la clave
+        (la de la tarjeta o, si no tiene, la de la cuenta del BCP)."""
+        ...
 
 
 @dataclass(frozen=True)

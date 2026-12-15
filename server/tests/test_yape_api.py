@@ -193,7 +193,10 @@ def test_la_asistente_yapea_al_proveedor_y_el_pago_queda_confirmado(
 def test_la_asistente_paga_por_transferencia_bcp_a_un_proveedor_que_solo_tiene_cuenta(
     gerente: Cuenta, cliente: TestClient, equipo: Equipo, celular: CelularFalso
 ) -> None:
-    bcp = CelularBcpFalso(imagen=imagen(901, "JPEG"))
+    # La cuenta del gerente está a su nombre en su banca: se verifica al registrarla.
+    bcp = CelularBcpFalso(
+        imagen=imagen(901, "JPEG"), titular_cuentas={"57003860591040": "VALENTINA RAMOS"}
+    )
     yapeos = cliente.app.state.contenedor.yapeos  # type: ignore[attr-defined]
     yapeos._celular_bcp = bcp
     solo_cuenta = {**DATOS, "billetera": None}

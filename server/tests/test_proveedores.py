@@ -178,7 +178,7 @@ def test_la_tarjeta_se_guarda_cifrada_y_nunca_devuelve_el_codigo(
     assert cuenta.abrir(cuenta.pedir("GET", TARJETA), "tarjeta") == {"tarjeta": None}
     datos = {
         "numero": "4111 1111 1111 1111",
-        "titular": "Valentina Ramos",
+        "titular": "Otro Nombre",
         "vence_mes": "12",
         "vence_anio": "2030",
         "cvv": "123",
@@ -187,6 +187,7 @@ def test_la_tarjeta_se_guarda_cifrada_y_nunca_devuelve_el_codigo(
     guardada = cuenta.abrir(cuenta.enviar(TARJETA, datos, "tarjeta"), "tarjeta")["tarjeta"]
 
     assert (guardada["marca"], guardada["ultimos"], guardada["vence_mes"]) == ("visa", "1111", 12)
+    assert guardada["titular"] == "Valentina Ramos"
     assert "numero" not in guardada and "cvv" not in guardada
     [fila] = consultar(base_de(cliente), "SELECT datos_cifrados, cvv_cifrado FROM tarjeta_pago")
     crudo = bytes(fila[0]) + bytes(fila[1])
@@ -223,7 +224,97 @@ def test_valida_la_tarjeta(cuenta: Cuenta) -> None:
         "tarjeta",
     )
     assert (respuesta.status_code, respuesta.json()["code"]) == (422, "DATOS_INVALIDOS")
-    assert set(respuesta.json()["fields"]) == {"numero", "titular", "vence", "cvv"}
+    # El titular no se escribe: es el gerente, con su nombre de Mis datos.
+    assert set(respuesta.json()["fields"]) == {"numero", "vence", "cvv"}
+
+
+def test_la_tarjeta_se_guarda_solo_si_esta_a_nombre_del_gerente(
+    cliente: TestClient, cuenta: Cuenta
+) -> None:
+    from app.proveedores.dominio.modelos import TarjetaVerificada
+    from tests.test_yape import CelularBcpFalso
+
+    banco = CelularBcpFalso(tarjeta=None)
+    cliente.app.state.contenedor.yapeos._celular_bcp = banco  # type: ignore[attr-defined]
+    datos = {
+        "numero": "4111 1111 1111 1111",
+        "titular": "Valentina Ramos",
+        "vence_mes": "12",
+        "vence_anio": "2030",
+        "cvv": "123",
+    }
+
+    # Para verificarla hace falta la clave de internet.
+    sin_clave = cuenta.enviar(TARJETA, datos, "tarjeta")
+    assert (sin_clave.status_code, set(sin_clave.json()["fields"])) == (422, {"clave"})
+    corta = cuenta.enviar(TARJETA, {**datos, "clave": "12"}, "tarjeta")
+    assert set(corta.json()["fields"]) == {"clave"}
+
+    # Si no está entre las del gerente, no se guarda; el mensaje no nombra al banco.
+    ajena = cuenta.enviar(TARJETA, {**datos, "clave": "654321"}, "tarjeta")
+    assert (ajena.status_code, ajena.json()["code"]) == (422, "TARJETA_AJENA")
+    assert ajena.json()["fields"] == {"numero": "Esta tarjeta no está a tu nombre."}
+    assert consultar(base_de(cliente), "SELECT count(*) FROM tarjeta_pago") == [(0,)]
+
+    # En la banca de otra persona, tampoco.
+    banco.tarjeta = TarjetaVerificada("9091", "Cuenta Digital Soles", "MARTIN SALAS")
+    otra = cuenta.enviar(TARJETA, {**datos, "clave": "654321"}, "tarjeta")
+    assert (otra.status_code, otra.json()["code"]) == (422, "TARJETA_AJENA")
+
+    banco.tarjeta = TarjetaVerificada("9091", "Cuenta Digital Soles", "VALENTINA RAMOS")
+    suya = cuenta.abrir(cuenta.enviar(TARJETA, {**datos, "clave": "654321"}, "tarjeta"), "tarjeta")
+    assert (suya["tarjeta"]["verificada"], suya["tarjeta"]["con_clave"]) == (True, True)
+    assert "clave" not in suya["tarjeta"]
+    [(clave, verificacion)] = consultar(
+        base_de(cliente), "SELECT clave_cifrada, verificacion_cifrada FROM tarjeta_pago"
+    )
+    assert b"654321" not in bytes(clave) and b"9091" not in bytes(verificacion)
+
+    # Registrada otra vez, sin clave usa la guardada.
+    otra_vez = cuenta.enviar(TARJETA, datos, "tarjeta")
+    assert cuenta.abrir(otra_vez, "tarjeta")["tarjeta"]["verificada"] is True
+    assert [v[4] for v in banco.verificaciones] == ["654321"] * 4
+
+
+def test_la_cuenta_del_bcp_se_guarda_solo_si_esta_a_nombre_del_gerente(
+    cliente: TestClient, cuenta: Cuenta
+) -> None:
+    from tests.test_yape import CelularBcpFalso
+
+    banco = CelularBcpFalso()
+    cliente.app.state.contenedor.yapeos._celular_bcp = banco  # type: ignore[attr-defined]
+    ruta = "/api/v1/cuenta/cuenta-bancaria"
+    datos = {
+        "banco": "BCP",
+        "tipo": "ahorros",
+        "moneda": "PEN",
+        "numero": "570-05570569-0-91",
+        "clave": "654321",
+    }
+
+    ajena = cuenta.enviar(ruta, datos, "cuenta-bancaria")
+    assert (ajena.status_code, ajena.json()["code"]) == (422, "CUENTA_AJENA")
+    assert ajena.json()["fields"] == {"numero": "Esta cuenta no está a tu nombre."}
+
+    banco.titular_cuentas["57005570569091"] = "VALENTINA RAMOS"
+    suya = cuenta.abrir(cuenta.enviar(ruta, datos, "cuenta-bancaria"), "cuenta-bancaria")
+    assert suya["cuenta"]["verificada"] is True
+    # Cambiar solo el tipo no la vuelve a verificar.
+    otra_vez = cuenta.enviar(ruta, {**datos, "tipo": "corriente", "clave": ""}, "cuenta-bancaria")
+    assert cuenta.abrir(otra_vez, "cuenta-bancaria")["cuenta"]["verificada"] is True
+    assert len(banco.verificaciones_cuenta) == 2
+
+
+def test_la_cuenta_del_gerente_solo_puede_ser_del_bcp_o_del_bbva(cuenta: Cuenta) -> None:
+    datos = {"banco": "Interbank", "tipo": "ahorros", "moneda": "PEN", "numero": "8983012345678"}
+
+    respuesta = cuenta.enviar("/api/v1/cuenta/cuenta-bancaria", datos, "cuenta-bancaria")
+
+    assert (respuesta.status_code, set(respuesta.json()["fields"])) == (422, {"banco"})
+    bbva = cuenta.enviar(
+        "/api/v1/cuenta/cuenta-bancaria", {**datos, "banco": "BBVA"}, "cuenta-bancaria"
+    )
+    assert cuenta.abrir(bbva, "cuenta-bancaria")["cuenta"]["banco"] == "BBVA"
 
 
 def test_reconoce_al_proveedor_por_el_ruc_del_documento(

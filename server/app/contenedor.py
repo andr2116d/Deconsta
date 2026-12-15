@@ -188,7 +188,12 @@ def celulares_de_pago(config: Settings) -> CelularesPago:
     return CelularesPago(
         CelularAdb(adb=config.yape_adb, serial=config.yape_serial, guia=guia),
         CelularBbva(adb=config.yape_adb, serial=config.yape_serial, guia=guia),
-        CelularBcp(adb=config.yape_adb, serial=config.yape_serial, guia=guia),
+        CelularBcp(
+            adb=config.yape_adb,
+            serial=config.yape_serial,
+            guia=guia,
+            pin_respaldo=config.sip_clave.get_secret_value() if config.sip_clave else None,
+        ),
         CelularSip(
             clave=config.sip_clave.get_secret_value() if config.sip_clave else None,
             adb=config.yape_adb,
@@ -534,11 +539,13 @@ class Contenedor:
             editar_proveedor=EditarProveedor(*proveedores),
             archivar_proveedor=ArchivarProveedor(*proveedores),
             consultar_tarjeta=ConsultarTarjeta(*tarjeta),
-            registrar_tarjeta=RegistrarTarjeta(*tarjeta),
+            registrar_tarjeta=RegistrarTarjeta(
+                *tarjeta, verificador=yapeos, nombre_gerente=NombresSql(unidad).nombre_completo
+            ),
             revelar_tarjeta=RevelarTarjeta(*tarjeta, contrasenas),
             eliminar_tarjeta=EliminarTarjeta(*tarjeta),
             consultar_cuenta_pago=ConsultarCuentaPago(*tarjeta),
-            registrar_cuenta_pago=RegistrarCuentaPago(*tarjeta),
+            registrar_cuenta_pago=RegistrarCuentaPago(*tarjeta, verificador=yapeos),
             eliminar_cuenta_pago=EliminarCuentaPago(*tarjeta),
             leer_contenido=LeerContenido(*documentos, almacen=componentes.almacen),
             listar_bloqueos=ListarBloqueos(*documentos),
