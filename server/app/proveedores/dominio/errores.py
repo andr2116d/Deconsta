@@ -41,6 +41,42 @@ class DatosTarjetaInvalidos(ErrorProveedores):
     mensaje = "Revisa los datos de la tarjeta."
 
 
+class TarjetaAjena(ErrorProveedores):
+    """No está entre las tarjetas del gerente, o sus datos no coinciden: no se dice cuál."""
+
+    codigo = "TARJETA_AJENA"
+    mensaje = "Esta tarjeta no está a tu nombre. Revisa los datos."
+
+    def __init__(self) -> None:
+        super().__init__(campos={"numero": "Esta tarjeta no está a tu nombre."})
+
+
+class VerificacionTarjetaFallida(ErrorProveedores):
+    codigo = "VERIFICACION_FALLIDA"
+    mensaje = (
+        "El servicio no pudo verificar que la tarjeta esté a tu nombre. No se guardó: inténtalo "
+        "otra vez en unos minutos."
+    )
+
+
+class CuentaAjena(ErrorProveedores):
+    """No está entre las cuentas del gerente en su banca, o la banca no es suya."""
+
+    codigo = "CUENTA_AJENA"
+    mensaje = "Esta cuenta no está a tu nombre. Revisa el número."
+
+    def __init__(self) -> None:
+        super().__init__(campos={"numero": "Esta cuenta no está a tu nombre."})
+
+
+class VerificacionCuentaFallida(ErrorProveedores):
+    codigo = "VERIFICACION_FALLIDA"
+    mensaje = (
+        "El servicio no pudo verificar que la cuenta esté a tu nombre. No se guardó: inténtalo "
+        "otra vez en unos minutos."
+    )
+
+
 class TarjetaNoRegistrada(ErrorProveedores):
     codigo = "TARJETA_NO_REGISTRADA"
     mensaje = "Todavía no registraste una tarjeta para pagar a tus proveedores."
