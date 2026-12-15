@@ -2,6 +2,7 @@
 aparte. Se guardan y se quitan con su auditoría en la misma transacción; solo `clave` lee la
 clave, y solo la usa el yapeo."""
 
+import json
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any
@@ -13,9 +14,14 @@ from app.acceso.dominio.modelos import Accion, EventoAuditoria
 from app.acceso.dominio.puertos import UnidadDeTrabajo
 from app.acceso.infraestructura.cifrado import CifradorDatos
 from app.acceso.infraestructura.persistencia import RegistroAuditoriaSql
-from app.proveedores.dominio.modelos import CuentaBancaria
-from app.proveedores.infraestructura.persistencia import contexto_cuenta_pago, cuenta_desde_json
+from app.proveedores.dominio.modelos import CuentaBancaria, TarjetaVerificada, es_bcp
+from app.proveedores.infraestructura.persistencia import (
+    contexto_cuenta_pago,
+    contexto_tarjeta,
+    cuenta_desde_json,
+)
 from app.yape.dominio.modelos import BilleteraGuardada
+from app.yape.dominio.puertos import OrigenTarjeta
 
 
 def contexto_billetera(campo: str, gerente_id: UUID, tipo: str) -> str:
@@ -151,6 +157,39 @@ class CuentasBancoSql:
         return self._cifrador.descifrar(
             fila.clave_cifrada, contexto_cuenta_pago(gerente_id, "clave")
         )
+
+    def clave_tarjeta(self, gerente_id: UUID) -> str | None:
+        with self._motor.connect() as conexion:
+            cifrada = conexion.execute(
+                text("SELECT clave_cifrada FROM tarjeta_pago WHERE gerente_id = :gerente_id"),
+                {"gerente_id": gerente_id},
+            ).scalar_one_or_none()
+        if not cifrada:
+            return None
+        return self._cifrador.descifrar(cifrada, contexto_tarjeta("clave", gerente_id))
+
+    def origen_tarjeta(self, gerente_id: UUID) -> OrigenTarjeta | None:
+        with self._motor.connect() as conexion:
+            cifrada = conexion.execute(
+                text(
+                    "SELECT verificacion_cifrada FROM tarjeta_pago"
+                    " WHERE gerente_id = :gerente_id AND verificada_en IS NOT NULL"
+                ),
+                {"gerente_id": gerente_id},
+            ).scalar_one_or_none()
+        if not cifrada:
+            return None
+        datos = json.loads(
+            self._cifrador.descifrar(cifrada, contexto_tarjeta("verificacion", gerente_id))
+        )
+        verificada = TarjetaVerificada(datos.get("cuenta_ultimos"), datos.get("cuenta_nombre"))
+        if not verificada.cuenta_en_soles or verificada.cuenta_ultimos is None:
+            return None
+        cuenta = self.cuenta(gerente_id)
+        clave = self.clave_tarjeta(gerente_id) or (
+            self.clave(gerente_id) if cuenta is not None and es_bcp(cuenta.banco) else None
+        )
+        return OrigenTarjeta(verificada.cuenta_ultimos, clave) if clave else None
 
 
 class NombresSql:
