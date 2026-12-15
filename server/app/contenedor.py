@@ -151,6 +151,11 @@ from app.reportes.aplicacion.correo import EnviarReporteMes
 from app.reportes.aplicacion.reportes import ConsultarReporteMes, ConsultarSerieMensual
 from app.reportes.infraestructura.pdf import nombre_archivo, pdf_del_reporte
 from app.reportes.infraestructura.persistencia import UnidadReportesSql
+from app.yape.aplicacion.yapeos import Yapeos
+from app.yape.infraestructura.adb import CelularAdb
+from app.yape.infraestructura.destinos import BuscadorDestinosSql
+from app.yape.infraestructura.guia import guia_de
+from app.yape.infraestructura.persistencia import BilleterasSql, CuentasBancoSql, NombresSql
 
 
 def ahora_utc() -> datetime:
@@ -289,6 +294,7 @@ class Contenedor:
     consultar_serie_mensual: ConsultarSerieMensual
     consultar_reporte_mes: ConsultarReporteMes
     enviar_reporte_mes: EnviarReporteMes
+    yapeos: Yapeos
 
     @classmethod
     def crear(
@@ -402,6 +408,20 @@ class Contenedor:
             huellero=componentes.cifrador,
             cola=cola_comprobantes,
         )
+        yapeos = Yapeos(
+            CelularAdb(adb=config.yape_adb, serial=config.yape_serial, guia=guia_de(config))
+            if config.yape_habilitado
+            else None,
+            BuscadorDestinosSql(pagos[0], unidad_proveedores, cifrador),
+            BilleterasSql(motor, cifrador),
+            subir_comprobante,
+            ConsultarComprobante(*pagos),
+            RegistrarPago(*pagos),
+            reloj,
+            cuentas=CuentasBancoSql(motor, cifrador),
+            nombres=NombresSql(unidad),
+        )
+
         return cls(
             config=config,
             motor=motor,
@@ -523,6 +543,7 @@ class Contenedor:
             consultar_panel=ConsultarPanel(lambda: UnidadPanelSql(motor, cifrador), reloj, zona),
             consultar_serie_mensual=ConsultarSerieMensual(reportes, reloj, zona),
             consultar_reporte_mes=ConsultarReporteMes(reportes, reloj, zona),
+            yapeos=yapeos,
             enviar_reporte_mes=EnviarReporteMes(
                 ConsultarReporteMes(reportes, reloj, zona),
                 reportes,

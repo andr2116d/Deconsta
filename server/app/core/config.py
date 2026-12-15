@@ -72,6 +72,16 @@ class Settings(BaseSettings):
     limite_envio_reportes: int = Field(default=10, ge=1)
     ventana_envio_reportes_segundos: int = Field(default=3600, ge=1)
 
+    # Pagar con Yape (solo en local): Deconsta maneja la app de Yape del celular del gerente,
+    # conectado por ADB a esta PC. Apagado, el botón no aparece. La clave de Yape la configura el
+    # gerente en Deconsta. YAPE_SERIAL elige el celular si hay más de uno (adb devices).
+    yape_habilitado: bool = False
+    yape_adb: str = "adb"
+    yape_serial: str | None = None
+    # La clave de Sip (Tarjeta Oh) del celular de pagos: con Sip se verifica que la billetera que
+    # registra el gerente esté a su nombre, sin mover dinero.
+    sip_clave: SecretStr | None = None
+
     # Sin «Mantener la sesión iniciada»: plazo fijo desde el ingreso.
     sesion_duracion_minutos: int = Field(default=480, ge=5, le=1440)
     # Con «Mantener la sesión iniciada»: plazo desde el último uso; cada uso lo renueva.
@@ -118,7 +128,14 @@ class Settings(BaseSettings):
     limite_gestion_pagos: int = Field(default=120, ge=1)
     ventana_gestion_pagos_segundos: int = Field(default=3600, ge=1)
 
-    @field_validator("ocr_hilos", "correo_smtp_host", "correo_smtp_usuario", mode="before")
+    @field_validator(
+        "ocr_hilos",
+        "correo_smtp_host",
+        "correo_smtp_usuario",
+        "yape_serial",
+        "sip_clave",
+        mode="before",
+    )
     @classmethod
     def vacio_es_none(cls, valor: object) -> object:
         # OCR_HILOS= (vacío, como en .env.example) significa «sin fijar», no un entero inválido.
@@ -160,6 +177,8 @@ class Settings(BaseSettings):
             raise ValueError("En producción la cookie de sesión debe ser segura (HTTPS)")
         if self.entorno == "produccion" and self.ia_proveedor != "api":
             raise ValueError("En producción la revisión con IA solo usa la API de Anthropic")
+        if self.entorno == "produccion" and self.yape_habilitado:
+            raise ValueError("Pagar con Yape solo se habilita en la PC del gerente")
         return self
 
     @property
