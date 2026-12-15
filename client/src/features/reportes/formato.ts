@@ -24,18 +24,6 @@ export const OTRAS = 'otras'
 export const claveEntidad = (e: Pick<ResumenEntidad, 'clave'>) => e.clave ?? OTRAS
 export const nombreEntidad = (e: Pick<ResumenEntidad, 'nombre'>) => e.nombre ?? 'Otras entidades'
 
-/** Pagado, a tiempo y vencido: las tres partes del total, con su color. */
-export const partesDe = (c: Cifras) => [
-  { clave: 'pagado', etiqueta: 'Pagado', importe: Number(c.pagado), color: 'bg-exito' },
-  {
-    clave: 'a-tiempo',
-    etiqueta: 'Por pagar a tiempo',
-    importe: pendiente(c),
-    color: 'bg-acento/40',
-  },
-  { clave: 'vencido', etiqueta: 'Vencido', importe: Number(c.vencido), color: 'bg-error' },
-]
-
 /**
  * El tope del eje: el mayor total redondeado hacia arriba a 1, 2, 2.5 o 5 por una potencia de
  * diez, para que las líneas guía caigan en cifras redondas.

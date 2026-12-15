@@ -12,17 +12,15 @@ import BaseBoton from '@/shared/components/BaseBoton.vue'
 import BaseIcono from '@/shared/components/BaseIcono.vue'
 
 import { consultarMes, consultarSerie } from '../api/reportes'
-import BarrasEstado from '../components/BarrasEstado.vue'
 import GraficoEntidades from '../components/GraficoEntidades.vue'
 import GraficoMensual from '../components/GraficoMensual.vue'
-import { ESTADOS_CUOTA, OTRAS, avance, claveEntidad, nombreEntidad, partesDe } from '../formato'
-import type { Cifras, ReporteMes, ResumenMes, SerieMensual } from '../types'
+import { ESTADOS_CUOTA, OTRAS, avance, claveEntidad, nombreEntidad } from '../formato'
+import type { ReporteMes, SerieMensual } from '../types'
 
 /**
  * Reportes del gerente. Un solo gráfico de barras con dos niveles: el total que hay que pagar en
- * cada mes del último año y, al tocar un mes, a quién se le paga en ese mes. Las cifras, el estado
- * y la tabla de abajo siguen a lo elegido: el año, un mes o una entidad de ese mes. Lo elegido va
- * en la dirección (`?mes=2026-12&entidad=…`), así que el botón Atrás del navegador vuelve un nivel.
+ * cada mes del último año y, al tocar un mes, a quién se le paga en ese mes. La tabla de abajo
+ * sigue a lo elegido: el año, un mes o una entidad de ese mes. Lo elegido va en la dirección (`?mes=2026-12&entidad=…`), así que el botón Atrás del navegador vuelve un nivel.
  */
 const route = useRoute()
 const router = useRouter()
@@ -52,7 +50,6 @@ const mesElegido = computed(() => {
   return mes && meses.value.some((m) => m.mes === mes) ? mes : null
 })
 const indice = computed(() => meses.value.findIndex((m) => m.mes === mesElegido.value))
-const resumenMes = computed<ResumenMes | null>(() => meses.value[indice.value] ?? null)
 const reporte = computed(() =>
   mesElegido.value ? (reportes.value.get(mesElegido.value) ?? null) : null,
 )
@@ -62,95 +59,6 @@ const entidad = computed(() => {
   return clave ? (reporte.value?.entidades.find((e) => claveEntidad(e) === clave) ?? null) : null
 })
 const mesVecino = (paso: number) => meses.value[indice.value + paso]?.mes ?? null
-
-const sumar = (lista: Cifras[]): Cifras => ({
-  total: String(lista.reduce((t, c) => t + Number(c.total), 0)),
-  pagado: String(lista.reduce((t, c) => t + Number(c.pagado), 0)),
-  por_pagar: String(lista.reduce((t, c) => t + Number(c.por_pagar), 0)),
-  vencido: String(lista.reduce((t, c) => t + Number(c.vencido), 0)),
-  cuotas: lista.reduce((t, c) => t + c.cuotas, 0),
-  cuotas_pagadas: lista.reduce((t, c) => t + c.cuotas_pagadas, 0),
-})
-const conCuotas = computed(() => meses.value.filter((m) => m.cuotas))
-const conVencido = computed(() => meses.value.filter((m) => Number(m.vencido)).length)
-
-/** De qué hablan las cifras y el estado: el año, el mes elegido o una entidad de ese mes. */
-const ambito = computed<{ nivel: 'anio' | 'mes' | 'entidad'; titulo: string; cifras: Cifras }>(
-  () => {
-    if (mesElegido.value && resumenMes.value) {
-      const mes = nombreMes(mesElegido.value)
-      if (entidad.value) {
-        return {
-          nivel: 'entidad',
-          titulo: `${nombreEntidad(entidad.value)} en ${mes.toLowerCase()}`,
-          cifras: entidad.value,
-        }
-      }
-      return { nivel: 'mes', titulo: mes, cifras: resumenMes.value }
-    }
-    return { nivel: 'anio', titulo: 'Últimos 12 meses', cifras: sumar(meses.value) }
-  },
-)
-
-const tarjetas = computed(() => {
-  const { nivel, cifras } = ambito.value
-  const vencido = Number(cifras.vencido)
-  const alerta = {
-    etiqueta: 'Vencido sin pagar',
-    valor: formatearSoles(vencido),
-    nota: vencido ? 'Con la fecha de pago ya pasada' : 'Nada vencido',
-    alerta: vencido > 0,
-  }
-  if (nivel === 'anio') {
-    const n = conCuotas.value.length
-    return [
-      {
-        etiqueta: 'Total del año',
-        valor: formatearSoles(cifras.total),
-        nota: `${n} ${n === 1 ? 'mes' : 'meses'} con cuotas`,
-        alerta: false,
-      },
-      {
-        etiqueta: 'Promedio mensual',
-        valor: formatearSoles(n ? Number(cifras.total) / n : 0),
-        nota: 'De los meses con cuotas',
-        alerta: false,
-      },
-      {
-        ...alerta,
-        nota: conVencido.value
-          ? `En ${conVencido.value} ${conVencido.value === 1 ? 'mes' : 'meses'}`
-          : 'Nada vencido en el año',
-      },
-    ]
-  }
-  return [
-    {
-      etiqueta: 'Total a pagar',
-      valor: formatearSoles(cifras.total),
-      nota: `${cifras.cuotas} ${cifras.cuotas === 1 ? 'cuota' : 'cuotas'}`,
-      alerta: false,
-    },
-    {
-      etiqueta: 'Pagado',
-      valor: formatearSoles(cifras.pagado),
-      nota: `${avance(cifras)}% del total, ${cifras.cuotas_pagadas} de ${cifras.cuotas} cuotas`,
-      alerta: false,
-    },
-    alerta,
-  ]
-})
-
-const tituloEstado = computed(() =>
-  ambito.value.nivel === 'anio' ? 'Estado del año' : `Estado: ${ambito.value.titulo}`,
-)
-const descripcionEstado = computed(() => {
-  const { titulo, cifras } = ambito.value
-  return (
-    `${titulo}: ${formatearSoles(cifras.total)} en total, ` +
-    `${formatearSoles(cifras.pagado)} pagado y ${formatearSoles(cifras.vencido)} vencido`
-  )
-})
 
 // Del más reciente al más antiguo, como se revisan.
 const recientes = computed(() => [...meses.value].reverse())
@@ -168,7 +76,8 @@ const totalCuotas = computed(() => cuotas.value.reduce((t, c) => t + Number(c.im
 const anuncio = computed(() => {
   if (!mesElegido.value) return ''
   if (!reporte.value) return `Cargando ${nombreMes(mesElegido.value)}`
-  if (entidad.value) return `Mostrando las cuotas de ${ambito.value.titulo}`
+  if (entidad.value)
+    return `Mostrando las cuotas de ${nombreEntidad(entidad.value)} en ${nombreMes(mesElegido.value).toLowerCase()}`
   const n = reporte.value.entidades.length
   return `${nombreMes(mesElegido.value)}: ${n} ${n === 1 ? 'entidad' : 'entidades'}`
 })
@@ -282,49 +191,9 @@ onMounted(cargar)
     </div>
 
     <template v-else>
-      <div class="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-        <section
-          aria-labelledby="titulo-estado"
-          class="rounded-[16px] border border-borde bg-white p-5 sm:p-6"
-        >
-          <h2
-            id="titulo-estado"
-            class="mb-4 flex min-w-0 items-center gap-2 text-[15px] font-extrabold"
-          >
-            <BaseIcono nombre="grafico" class="size-4 shrink-0 text-acento" />
-            <span class="truncate" :title="tituloEstado">{{ tituloEstado }}</span>
-          </h2>
-          <BarrasEstado :partes="partesDe(ambito.cifras)" :titulo="descripcionEstado" />
-        </section>
-        <dl class="grid grid-cols-2 gap-3 lg:grid-cols-1">
-          <div
-            v-for="(t, i) in tarjetas"
-            :key="t.etiqueta"
-            class="rounded-[14px] border p-4"
-            :class="[
-              t.alerta ? 'border-error/40 bg-error-fondo' : 'border-borde bg-white',
-              i === tarjetas.length - 1 ? 'col-span-2 lg:col-span-1' : '',
-            ]"
-          >
-            <dt class="text-[12px] font-bold" :class="t.alerta ? 'text-error' : 'text-secundario'">
-              {{ t.etiqueta }}
-            </dt>
-            <dd
-              class="mt-1 text-[22px] leading-none font-extrabold tracking-[-0.02em] tabular-nums"
-              :class="t.alerta ? 'text-error' : ''"
-            >
-              {{ t.valor }}
-            </dd>
-            <dd class="mt-1 text-[11px]" :class="t.alerta ? 'text-error' : 'text-secundario'">
-              {{ t.nota }}
-            </dd>
-          </div>
-        </dl>
-      </div>
-
       <section
         ref="grafico"
-        class="mt-4 scroll-mt-4 rounded-[16px] border border-borde bg-white p-5 sm:p-6"
+        class="scroll-mt-4 rounded-[16px] border border-borde bg-white p-5 sm:p-6"
         aria-labelledby="titulo-grafico"
         @keydown.esc="mesElegido && volver()"
       >
