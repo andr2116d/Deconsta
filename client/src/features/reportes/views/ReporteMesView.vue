@@ -13,12 +13,12 @@ import BaseIcono from '@/shared/components/BaseIcono.vue'
 
 import { consultarMes } from '../api/reportes'
 import AccionesReporte from '../components/AccionesReporte.vue'
-import DonaEstado from '../components/DonaEstado.vue'
-import { ESTADOS_CUOTA, avance } from '../formato'
+import BarrasEstado from '../components/BarrasEstado.vue'
+import { ESTADOS_CUOTA, OTRAS, avance, claveEntidad, nombreEntidad } from '../formato'
 import type { CuotaReporte, EstadoCuotaReporte, ReporteMes } from '../types'
 
 /**
- * Segundo nivel de los reportes: el estado del mes en una dona y cada cuota, con buscador y filtro
+ * Detalle de un mes: su estado en barras y cada cuota con quién la cobra, con buscador y filtro
  * por estado; desde aquí se cambia de mes y se descarga o envía el PDF.
  */
 const route = useRoute()
@@ -56,21 +56,26 @@ const cuentaDe = (estado: EstadoCuotaReporte | 'todas') =>
   (reporte.value?.cuotas ?? []).filter((c) => estado === 'todas' || c.estado === estado).length
 
 const partes = computed(() => [
-  { clave: 'pagada', etiqueta: 'Pagado', importe: sumaDe('pagada'), color: 'text-exito' },
+  { clave: 'pagada', etiqueta: 'Pagado', importe: sumaDe('pagada'), color: 'bg-exito' },
   {
     clave: 'por_verificar',
     etiqueta: 'Por verificar',
     importe: sumaDe('por_verificar'),
-    color: 'text-aviso',
+    color: 'bg-aviso',
   },
   {
     clave: 'pendiente',
     etiqueta: 'Aún no vence',
     importe: sumaDe('pendiente'),
-    color: 'text-acento/40',
+    color: 'bg-acento/40',
   },
-  { clave: 'vencida', etiqueta: 'Vencido', importe: sumaDe('vencida'), color: 'text-error' },
+  { clave: 'vencida', etiqueta: 'Vencido', importe: sumaDe('vencida'), color: 'bg-error' },
 ])
+
+const nombres = computed(
+  () => new Map((reporte.value?.entidades ?? []).map((e) => [claveEntidad(e), nombreEntidad(e)])),
+)
+const entidadDe = (c: CuotaReporte) => nombres.value.get(c.entidad ?? OTRAS) ?? 'Otras entidades'
 
 const normal = (texto: string) => texto.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 const visibles = computed<CuotaReporte[]>(() => {
@@ -78,7 +83,7 @@ const visibles = computed<CuotaReporte[]>(() => {
   return (reporte.value?.cuotas ?? []).filter(
     (c) =>
       (filtro.value === 'todas' || c.estado === filtro.value) &&
-      (!termino || normal(`${c.concepto} ${c.categoria ?? ''}`).includes(termino)),
+      (!termino || normal(`${c.concepto} ${entidadDe(c)} ${c.categoria ?? ''}`).includes(termino)),
   )
 })
 const totalVisible = computed(() => visibles.value.reduce((t, c) => t + Number(c.importe), 0))
@@ -237,7 +242,7 @@ watch(mes, cargar, { immediate: true })
             <BaseIcono nombre="grafico" class="size-4 text-acento" />
             Estado del mes
           </h2>
-          <DonaEstado
+          <BarrasEstado
             :partes="partes"
             :titulo="`De ${formatearSoles(resumen.total)} del mes, ${avance(resumen)}% pagado`"
           />
@@ -317,12 +322,12 @@ watch(mes, cargar, { immediate: true })
             class="flex min-h-11 items-center gap-2 rounded-[9px] border border-control bg-white px-3 focus-within:border-acento lg:w-[300px]"
           >
             <BaseIcono nombre="buscar" class="size-4 text-secundario" />
-            <span class="sr-only">Buscar por concepto o categoría</span>
+            <span class="sr-only">Buscar por concepto, entidad o categoría</span>
             <input
               :id="idBusqueda"
               v-model="busqueda"
               type="search"
-              placeholder="Buscar por concepto o categoría"
+              placeholder="Buscar por concepto, entidad o categoría"
               class="min-w-0 flex-1 bg-transparent text-[13px] outline-none"
             />
           </label>
@@ -374,7 +379,7 @@ watch(mes, cargar, { immediate: true })
               <td class="order-1 min-w-0 sm:px-6 sm:py-3">
                 <strong class="block truncate font-bold">{{ c.concepto }}</strong>
                 <small class="text-[11px] text-secundario">
-                  {{ c.categoria ?? 'Sin categoría' }}
+                  {{ entidadDe(c) }}, {{ (c.categoria ?? 'sin categoría').toLowerCase() }}
                   <template v-if="c.cuotas > 1">, cuota {{ c.cuota }} de {{ c.cuotas }}</template>
                 </small>
               </td>

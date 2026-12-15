@@ -173,12 +173,18 @@ agregado a la pantalla de inicio.
 <summary><b>Reportes</b></summary>
 <br>
 
-Solo para la gerencia. Un gráfico de barras apiladas con el total de cada mes del último año (lo
-pagado, lo que aún está a tiempo y lo vencido); cada barra muestra sus cifras al pasar el cursor o
-enfocarla y lleva a `/reportes/AAAA-MM`, el segundo nivel: las cifras del mes, el avance, cada cuota
-con su estado y quién la pagó, la navegación entre meses, la descarga del reporte en PDF y su envío
-por correo (`AccionesReporte`, también en el Resumen): a la cuenta y a hasta 5 direcciones más, con
-un mensaje opcional.
+Solo para la gerencia. Un solo gráfico de barras con dos niveles. Primero, el total que hay que
+pagar en cada mes del último año (lo pagado, lo que aún está a tiempo y lo vencido); cada barra
+muestra sus cifras al pasar el cursor o enfocarla. Al tocar un mes, el mismo gráfico pasa a una
+barra por entidad (a quién se le paga en ese mes, con lo pagado y lo que falta) y, al tocar una
+entidad, se queda con ella. El estado en barras, las cifras y la tabla de abajo siguen a lo elegido:
+el año, el mes o la entidad. Lo elegido va en la dirección (`/reportes?mes=AAAA-MM&entidad=…`), así
+que Atrás o Escape vuelven un nivel y el foco regresa a la barra del mes.
+
+«Detalle y PDF» lleva a `/reportes/AAAA-MM`: cada cuota con su entidad, su estado y quién la pagó,
+la búsqueda (por concepto, entidad o categoría), la navegación entre meses, la descarga del reporte
+en PDF y su envío por correo (`AccionesReporte`, también en el Resumen): a la cuenta y a hasta 5
+direcciones más, con un mensaje opcional.
 
 </details>
 
@@ -203,16 +209,18 @@ y AES-256-GCM, atados a la cuenta y al propósito; la respuesta solo la abre est
 <br>
 
 El título responde la pregunta del día en una frase: al gerente, cuánto falta pagar, cuánto ya
-venció y cuánto vence hoy; a la asistente, cuántos pagos le tocan hoy. `ReglaDelMes` muestra el mes
-como una regla: cada cuota que falta pagar es un punto en su día (el tamaño es el importe y el color
-la urgencia) y lo de meses anteriores se junta en «Antes».
+venció y cuánto vence hoy; a la asistente, cuántos pagos le tocan hoy.
 
-- **Resumen:** la barra del dinero del mes (pagado, por verificar, vencido y lo que falta), lo que
-  falta pagar agrupado por urgencia (ya venció, vence hoy, próximos 7 días y el resto del mes) con
-  «Pedir que la paguen», y lo que espera su decisión.
-- **Mi jornada:** «Para hoy, en este orden»: lo que el gerente devolvió (con su motivo), lo que le
-  pidió pagar, lo vencido y lo que vence hoy, cada uno con dónde se paga y «Ya pagué»; debajo, el
-  resto del mes y lo suyo que espera al gerente.
+Lo que falta pagar va en una lista (`ListaDeudas`): cada deuda con a quién se paga, cuándo vence,
+cuántos días pasaron desde que venció (o cuántos faltan), cuándo se registró y su importe. Toda la
+fila lleva a registrar su pago. Encima, un filtro por vencimiento (todas, vencidas, vencen hoy, por
+vencer en 7 días y más adelante) dice cuánto suma y cuántas deudas tiene cada grupo.
+
+- **Resumen:** la descarga y el envío del reporte del mes, y la lista, de lo vencido hace más tiempo a lo último
+  del mes; si pidió a una asistente que pague una, la fila lo dice.
+- **Mi jornada:** la lista, primero lo que toca hoy (lo que el gerente devolvió, con su motivo; lo
+  que le pidió pagar; lo vencido y lo que vence hoy) y luego el resto del mes; debajo, lo suyo que
+  espera al gerente.
 
 </details>
 

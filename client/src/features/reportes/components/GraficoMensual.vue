@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { RouterLink } from 'vue-router'
+import { computed, nextTick, onMounted, ref } from 'vue'
 
 import { mesDe, nombreMes } from '@/features/calendario/fechas'
 import { formatearSoles } from '@/features/reglas/importes'
@@ -9,11 +8,13 @@ import { avance, mesCorto, pendiente, solesCortos, topeRedondo } from '../format
 import type { ResumenMes } from '../types'
 
 /**
- * Barras apiladas de cada mes: lo pagado abajo, lo que aún está a tiempo encima y lo vencido
- * arriba. Cada barra lleva al detalle de su mes; al pasar el cursor o enfocarla, muestra sus
- * cifras.
+ * Barras apiladas de cada mes: el total que hay que pagar, con lo pagado abajo, lo que aún está a
+ * tiempo encima y lo vencido arriba. Al pasar el cursor o enfocar una barra muestra sus cifras; al
+ * tocarla, elige su mes. `enfocar`: el mes cuya barra recibe el foco al aparecer, para volver al
+ * mismo lugar desde el detalle de un mes.
  */
-const props = defineProps<{ meses: ResumenMes[]; hoy: string }>()
+const props = defineProps<{ meses: ResumenMes[]; hoy: string; enfocar?: string | null }>()
+const emit = defineEmits<{ elegir: [mes: string] }>()
 
 const LINEAS = 4
 const actual = computed(() => mesDe(props.hoy))
@@ -32,7 +33,14 @@ const promedio = computed(() => {
 
 // Las barras crecen al aparecer; con movimiento reducido, aparecen ya completas.
 const visible = ref(false)
-onMounted(() => requestAnimationFrame(() => (visible.value = true)))
+const lista = ref<HTMLOListElement | null>(null)
+onMounted(async () => {
+  requestAnimationFrame(() => (visible.value = true))
+  if (props.enfocar) {
+    await nextTick()
+    lista.value?.querySelector<HTMLButtonElement>(`[data-mes="${props.enfocar}"]`)?.focus()
+  }
+})
 
 // La ficha de los meses de los extremos se alinea hacia adentro para no salirse del gráfico.
 function lado(indice: number) {
@@ -84,7 +92,11 @@ const descripcion = (m: ResumenMes) =>
         </div>
       </div>
 
-      <ol class="relative flex h-full items-stretch gap-1 pb-7 sm:gap-2" aria-label="Meses">
+      <ol
+        ref="lista"
+        class="relative flex h-full items-stretch gap-1 pb-7 sm:gap-2"
+        aria-label="Meses"
+      >
         <li
           v-for="(m, i) in meses"
           :key="m.mes"
@@ -103,10 +115,12 @@ const descripcion = (m: ResumenMes) =>
           >
             {{ solesCortos(Number(m.total)).replace('S/ ', '') }}
           </span>
-          <RouterLink
-            :to="{ name: 'reporte-mes', params: { mes: m.mes } }"
+          <button
+            type="button"
+            :data-mes="m.mes"
             :aria-label="descripcion(m)"
-            class="relative flex h-full w-full max-w-[44px] flex-col justify-end rounded-t-[7px] outline-offset-4 focus-visible:outline-2 focus-visible:outline-acento"
+            class="relative flex h-full w-full max-w-[44px] cursor-pointer flex-col justify-end rounded-t-[7px] outline-offset-4 focus-visible:outline-2 focus-visible:outline-acento"
+            @click="emit('elegir', m.mes)"
           >
             <span
               class="flex w-full flex-col-reverse overflow-hidden rounded-t-[7px] transition-[height] duration-700 ease-out group-hover/barra:brightness-110 motion-reduce:transition-none"
@@ -121,14 +135,14 @@ const descripcion = (m: ResumenMes) =>
               aria-hidden="true"
               class="block h-[3px] w-full rounded-full bg-borde"
             />
-          </RouterLink>
+          </button>
 
           <!-- Cifras del mes al pasar el cursor o enfocar la barra. -->
           <div
             aria-hidden="true"
             class="pointer-events-none absolute z-10 w-[188px] translate-y-1 rounded-[11px] border border-borde bg-white p-3 text-[11px] opacity-0 shadow-[0_12px_32px_#30233022] transition duration-150 group-focus-within/barra:translate-y-0 group-focus-within/barra:opacity-100 group-hover/barra:translate-y-0 group-hover/barra:opacity-100 motion-reduce:transition-none"
             :class="lado(i)"
-            :style="{ bottom: `min(calc(${alto(Number(m.total))} + 10px), calc(100% - 120px))` }"
+            :style="{ bottom: `min(calc(${alto(Number(m.total))} + 10px), calc(100% - 140px))` }"
           >
             <strong class="block text-[13px] font-extrabold">{{ nombreMes(m.mes) }}</strong>
             <span class="mt-1.5 flex justify-between gap-2">
@@ -154,7 +168,10 @@ const descripcion = (m: ResumenMes) =>
               {{ formatearSoles(m.vencido) }}
             </span>
             <span class="mt-1.5 block text-secundario">
-              {{ m.cuotas }} cuota{{ m.cuotas === 1 ? '' : 's' }} · {{ avance(m) }} % pagado
+              {{ m.cuotas }} cuota{{ m.cuotas === 1 ? '' : 's' }}, {{ avance(m) }} % pagado
+            </span>
+            <span v-if="m.cuotas" class="mt-1 block font-bold text-acento">
+              Toca para ver a quién se pagó
             </span>
           </div>
 
