@@ -126,8 +126,11 @@ from app.proveedores.aplicacion.proveedores import (
     RegistrarProveedor,
 )
 from app.proveedores.aplicacion.tarjeta import (
+    ConsultarCuentaPago,
     ConsultarTarjeta,
+    EliminarCuentaPago,
     EliminarTarjeta,
+    RegistrarCuentaPago,
     RegistrarTarjeta,
     RevelarTarjeta,
 )
@@ -238,6 +241,9 @@ class Contenedor:
     registrar_tarjeta: RegistrarTarjeta
     revelar_tarjeta: RevelarTarjeta
     eliminar_tarjeta: EliminarTarjeta
+    consultar_cuenta_pago: ConsultarCuentaPago
+    registrar_cuenta_pago: RegistrarCuentaPago
+    eliminar_cuenta_pago: EliminarCuentaPago
     consultar_documento: ConsultarDocumento
     leer_contenido: LeerContenido
     listar_bloqueos: ListarBloqueos
@@ -389,7 +395,13 @@ class Contenedor:
             zona,
         )
         historial = (lambda: UnidadHistorialSql(motor, cifrador), reloj, zona)
-
+        subir_comprobante = SubirComprobante(
+            *pagos,
+            almacen=componentes.almacen,
+            inspector=componentes.inspector,
+            huellero=componentes.cifrador,
+            cola=cola_comprobantes,
+        )
         return cls(
             config=config,
             motor=motor,
@@ -463,10 +475,15 @@ class Contenedor:
             registrar_tarjeta=RegistrarTarjeta(*tarjeta),
             revelar_tarjeta=RevelarTarjeta(*tarjeta, contrasenas),
             eliminar_tarjeta=EliminarTarjeta(*tarjeta),
+            consultar_cuenta_pago=ConsultarCuentaPago(*tarjeta),
+            registrar_cuenta_pago=RegistrarCuentaPago(*tarjeta),
+            eliminar_cuenta_pago=EliminarCuentaPago(*tarjeta),
             leer_contenido=LeerContenido(*documentos, almacen=componentes.almacen),
             listar_bloqueos=ListarBloqueos(*documentos),
             levantar_bloqueo=LevantarBloqueo(*documentos),
-            registrar_deuda=RegistrarDeuda(*deudas),
+            registrar_deuda=RegistrarDeuda(
+                *deudas, proveedores=BuscadorProveedoresSql(motor, cifrador)
+            ),
             listar_deudas=ListarDeudas(*deudas),
             consultar_deuda=ConsultarDeuda(*deudas),
             consultar_calendario=ConsultarCalendario(*deudas),
@@ -482,13 +499,7 @@ class Contenedor:
             suscribir_dispositivo=SuscribirDispositivo(*dispositivo),
             quitar_dispositivo=QuitarDispositivo(*dispositivo),
             listar_por_pagar=ListarPorPagar(*pagos),
-            subir_comprobante=SubirComprobante(
-                *pagos,
-                almacen=componentes.almacen,
-                inspector=componentes.inspector,
-                huellero=componentes.cifrador,
-                cola=cola_comprobantes,
-            ),
+            subir_comprobante=subir_comprobante,
             consultar_comprobante=ConsultarComprobante(*pagos),
             completar_comprobante=CompletarComprobante(*pagos, huellero=componentes.cifrador),
             leer_comprobante=LeerComprobante(*pagos, almacen=componentes.almacen),

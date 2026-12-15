@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from app.proveedores.dominio.modelos import Proveedor, TarjetaGuardada
+from app.proveedores.dominio.modelos import CuentaGuardada, Proveedor, TarjetaGuardada
 
 
 def oculto(numero: str) -> str:
@@ -64,5 +64,21 @@ def tarjeta(t: TarjetaGuardada | None) -> dict[str, Any]:
             "registrada_en": t.registrada_en.isoformat(),
         }
         if t
+        else None
+    }
+
+
+def cuenta_pago(c: CuentaGuardada | None) -> dict[str, Any]:
+    return {
+        "cuenta": {
+            "banco": c.cuenta.banco,
+            "tipo": c.cuenta.tipo.value,
+            "moneda": c.cuenta.moneda.value,
+            "numero": c.cuenta.numero,
+            "cci": c.cuenta.cci,
+            "con_clave": c.con_clave,
+            "registrada_en": c.registrada_en.isoformat(),
+        }
+        if c
         else None
     }

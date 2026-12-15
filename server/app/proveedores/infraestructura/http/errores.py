@@ -4,6 +4,8 @@ from fastapi.responses import JSONResponse
 from app.core.errores import respuesta_error
 from app.proveedores.dominio.errores import (
     ContrasenaIncorrecta,
+    CuentaPagoNoRegistrada,
+    DatosCuentaInvalidos,
     DatosProveedorInvalidos,
     DatosTarjetaInvalidos,
     ErrorProveedores,
@@ -16,6 +18,8 @@ from app.proveedores.dominio.errores import (
 ESTADOS_HTTP: dict[type[ErrorProveedores], int] = {
     DatosProveedorInvalidos: 422,
     DatosTarjetaInvalidos: 422,
+    DatosCuentaInvalidos: 422,
+    CuentaPagoNoRegistrada: 404,
     ContrasenaIncorrecta: 422,
     ProveedorNoEncontrado: 404,
     TarjetaNoRegistrada: 404,
