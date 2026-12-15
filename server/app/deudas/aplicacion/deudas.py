@@ -44,6 +44,7 @@ from app.notificaciones.dominio.modelos import (
     nueva_notificacion,
 )
 from app.notificaciones.dominio.puertos import PublicadorAvisos
+from app.proveedores.dominio.puertos import BuscadorProveedores
 from app.reglas.aplicacion.reglas import identidades
 from app.reglas.dominio.importes import formatear_soles
 
@@ -162,6 +163,20 @@ class _OperacionDeudas:
 
 
 class RegistrarDeuda(_OperacionDeudas):
+    def __init__(
+        self,
+        unidad: FabricaUnidadDeudas,
+        reloj: Reloj,
+        publicador: PublicadorAvisos,
+        limitador: LimitadorSolicitudes,
+        limite: Limite,
+        zona: ZoneInfo,
+        *,
+        proveedores: BuscadorProveedores | None = None,
+    ) -> None:
+        super().__init__(unidad, reloj, publicador, limitador, limite, zona)
+        self._proveedores = proveedores
+
     def ejecutar(self, sesion: SesionActiva, nueva: NuevaDeuda) -> DeudaRegistrada:
         usuario = sesion.usuario
         gerente_id = espacio_de(sesion)
@@ -190,6 +205,12 @@ class RegistrarDeuda(_OperacionDeudas):
             regla = uow.reglas.regla(gerente_id)
             leidos = documento.analisis.datos if documento.analisis else None
             corregidos = campos_corregidos(datos, leidos)
+            # Un proveedor activo del espacio cuyo RUC es el del emisor que se leyó.
+            proveedor = (
+                self._proveedores.detectar(gerente_id, leidos.emisor_ruc)
+                if self._proveedores and leidos
+                else None
+            )
             resultado = evaluar_registro(
                 registra=usuario.rol,
                 datos=datos,
@@ -197,6 +218,7 @@ class RegistrarDeuda(_OperacionDeudas):
                 limite=regla.limite_importe if regla else None,
                 identidades=identidades(uow, gerente_id),
                 corregidos=corregidos,
+                proveedor_registrado=proveedor is not None,
             )
             asistente = usuario.rol is Rol.ASISTENTE
             deuda = Deuda(
@@ -227,6 +249,7 @@ class RegistrarDeuda(_OperacionDeudas):
                 motivos=[m.value for m in deuda.motivos],
                 campos_corregidos=list(corregidos),
                 cuotas=len(deuda.cuotas),
+                proveedor_id=str(proveedor.id) if proveedor else None,
             )
             if asistente:
                 avisos.guardar(uow.notificaciones, self._aviso_al_gerente(deuda, self._hoy()))

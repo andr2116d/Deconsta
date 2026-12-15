@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 
 import { useSesionStore } from '@/features/acceso/stores/sesion'
 import TarjetaCuenta from '@/features/cuenta/components/TarjetaCuenta.vue'
+import BilleteraDigital from '@/features/yape/components/BilleteraDigital.vue'
 import { ErrorApi } from '@/shared/api/http'
 import BaseAviso from '@/shared/components/BaseAviso.vue'
 import BaseBoton from '@/shared/components/BaseBoton.vue'
@@ -17,14 +18,16 @@ import {
   registrarTarjeta,
   revelarTarjeta,
 } from '../api/proveedores'
+import CuentaBancariaPago from '../components/CuentaBancariaPago.vue'
 import SelloCifrado from '../components/SelloCifrado.vue'
 import { MARCAS, numeroTarjeta, vence } from '../formato'
 import type { TarjetaGuardada } from '../types'
 
 /**
- * La tarjeta con la que el gerente pagará a sus proveedores. Se muestra la marca, los últimos
- * cuatro dígitos, el titular y el vencimiento; el número completo, solo tras escribir la
- * contraseña y por unos segundos. El código de seguridad nunca se muestra.
+ * Los medios de pago del gerente: su tarjeta, sus billeteras digitales y su cuenta bancaria, lado a
+ * lado. De la tarjeta se muestra la marca, los últimos cuatro dígitos, el titular y el vencimiento;
+ * el número completo, solo tras escribir la contraseña y por unos segundos. El código de seguridad
+ * nunca se muestra.
  */
 const router = useRouter()
 const sesion = useSesionStore()
@@ -157,139 +160,142 @@ onBeforeUnmount(ocultar)
 </script>
 
 <template>
-  <div class="flex flex-col gap-6">
-    <TarjetaCuenta
-      titulo="Tarjeta de pagos"
-      descripcion="Con esta tarjeta pagarás a tus proveedores desde Deconsta."
-      :cargando="!cargada && !fallo"
-    >
-      <div class="flex flex-col gap-4">
-        <BaseAviso tono="aviso" titulo="Solo para pruebas">
-          Usa una tarjeta de prueba, como 4111 1111 1111 1111. Guardar el código de seguridad no
-          está permitido con tarjetas reales.
-        </BaseAviso>
-        <SelloCifrado
-          texto="La tarjeta viaja cifrada desde tu navegador y se guarda cifrada. El código de seguridad se guarda aparte y nunca se muestra."
-        />
-        <BaseAviso v-if="fallo" tono="error">{{ fallo }}</BaseAviso>
-        <BaseAviso v-if="exito" tono="exito">{{ exito }}</BaseAviso>
+  <div class="flex flex-col gap-4">
+    <SelloCifrado
+      texto="Todo lo de esta página viaja cifrado desde tu navegador y se guarda cifrado. El código de seguridad y las claves de tus billeteras nunca se muestran."
+    />
 
-        <div
-          v-if="tarjeta && !editando"
-          class="flex flex-col gap-5 lg:flex-row lg:items-center lg:gap-8"
-        >
-          <div
-            class="relative flex aspect-[1.586] w-full max-w-[340px] flex-col justify-between overflow-hidden rounded-[18px] bg-ciruela p-5 text-white shadow-[0_18px_40px_#6b304f40]"
+    <div class="grid items-start gap-4 xl:grid-cols-2">
+      <TarjetaCuenta
+        titulo="Tarjeta"
+        descripcion="Con ella pagas a tus proveedores desde Deconsta."
+        :cargando="!cargada && !fallo"
+        compacta
+      >
+        <div class="flex flex-col gap-3">
+          <BaseAviso v-if="fallo" tono="error">{{ fallo }}</BaseAviso>
+          <BaseAviso v-if="exito" tono="exito">{{ exito }}</BaseAviso>
+
+          <div v-if="tarjeta && !editando" class="flex flex-col gap-4 sm:flex-row sm:items-center">
+            <div
+              class="relative flex aspect-[1.586] w-full max-w-[300px] shrink-0 flex-col justify-between overflow-hidden rounded-[16px] bg-ciruela p-4 text-white shadow-[0_14px_32px_#6b304f40]"
+            >
+              <span
+                aria-hidden="true"
+                class="absolute -top-16 -right-12 size-44 rounded-full bg-white/10"
+              />
+              <div class="relative flex items-center justify-between">
+                <span class="text-[12px] font-extrabold tracking-wide">Deconsta</span>
+                <span class="text-[12px] font-extrabold">{{ MARCAS[tarjeta.marca] }}</span>
+              </div>
+              <p
+                class="relative text-[16px] font-extrabold tracking-[0.08em] whitespace-nowrap tabular-nums sm:text-[17px]"
+                :aria-label="
+                  numero ? `Número ${numero}` : `Tarjeta terminada en ${tarjeta.ultimos}`
+                "
+              >
+                {{ numero ? numeroTarjeta(numero) : `•••• •••• •••• ${tarjeta.ultimos}` }}
+              </p>
+              <div class="relative flex items-end justify-between text-[11px]">
+                <span>
+                  <span class="block text-[10px] text-white/70">Titular</span>
+                  <strong class="font-bold uppercase">{{ tarjeta.titular }}</strong>
+                </span>
+                <span class="text-right">
+                  <span class="block text-[10px] text-white/70">Vence</span>
+                  <strong class="font-bold tabular-nums">{{ vence(tarjeta) }}</strong>
+                </span>
+              </div>
+            </div>
+
+            <div class="flex flex-row flex-wrap gap-1 sm:flex-col sm:items-start">
+              <p v-if="numero" class="text-[12px] font-bold text-aviso" role="status">
+                Se ocultará en {{ restante }} s.
+              </p>
+              <BaseBoton
+                v-if="!numero"
+                variante="discreto"
+                @click="((pidiendoClave = true), (errorClave = null))"
+              >
+                <BaseIcono nombre="ojo" class="size-4" />
+                Ver número
+              </BaseBoton>
+              <BaseBoton v-else variante="discreto" @click="ocultar">
+                <BaseIcono nombre="candado" class="size-4" />
+                Ocultar
+              </BaseBoton>
+              <BaseBoton variante="discreto" @click="((editando = true), (exito = null))">
+                <BaseIcono nombre="lapiz" class="size-4" />
+                Reemplazar
+              </BaseBoton>
+              <BaseBoton variante="discreto" @click="confirmarQuitar = true">
+                <BaseIcono nombre="cerrar" class="size-4" />
+                Quitar
+              </BaseBoton>
+            </div>
+          </div>
+
+          <form
+            v-if="mostrarFormulario"
+            novalidate
+            class="grid gap-x-3 sm:grid-cols-2"
+            autocomplete="off"
+            @submit.prevent="guardar"
           >
-            <span
-              aria-hidden="true"
-              class="absolute -top-16 -right-12 size-48 rounded-full bg-white/10"
+            <BaseCampo
+              :model-value="datos.numero"
+              etiqueta="Número de la tarjeta"
+              modo-entrada="numeric"
+              autocompletar="off"
+              :maximo="23"
+              :error="errores.numero"
+              class="sm:col-span-2"
+              @update:model-value="formatearNumero"
             />
-            <div class="relative flex items-center justify-between">
-              <span class="text-[13px] font-extrabold tracking-wide">Deconsta</span>
-              <span class="text-[13px] font-extrabold">{{ MARCAS[tarjeta.marca] }}</span>
+            <BaseCampo
+              v-model="datos.titular"
+              etiqueta="Titular, como aparece en la tarjeta"
+              autocompletar="off"
+              :maximo="80"
+              :error="errores.titular"
+              class="sm:col-span-2"
+            />
+            <BaseCampo
+              :model-value="datos.vence"
+              etiqueta="Vence (MM/AA)"
+              modo-entrada="numeric"
+              autocompletar="off"
+              :maximo="5"
+              :error="errores.vence"
+              @update:model-value="formatearVence"
+            />
+            <BaseCampo
+              v-model="datos.cvv"
+              etiqueta="Código de seguridad"
+              tipo="password"
+              modo-entrada="numeric"
+              autocompletar="off"
+              :maximo="4"
+              :error="errores.cvv"
+            />
+            <div class="flex flex-col-reverse gap-2 sm:col-span-2 sm:flex-row sm:justify-end">
+              <BaseBoton v-if="tarjeta" variante="discreto" @click="editando = false">
+                Cancelar
+              </BaseBoton>
+              <BaseBoton tipo="submit" :cargando="enviando">
+                <BaseIcono nombre="candado" class="size-4" />
+                Guardar tarjeta
+              </BaseBoton>
             </div>
-            <p
-              class="relative text-[17px] font-extrabold tracking-[0.08em] whitespace-nowrap tabular-nums sm:text-[19px]"
-              :aria-label="numero ? `Número ${numero}` : `Tarjeta terminada en ${tarjeta.ultimos}`"
-            >
-              {{ numero ? numeroTarjeta(numero) : `•••• •••• •••• ${tarjeta.ultimos}` }}
-            </p>
-            <div class="relative flex items-end justify-between text-[12px]">
-              <span>
-                <span class="block text-[10px] text-white/70">Titular</span>
-                <strong class="font-bold uppercase">{{ tarjeta.titular }}</strong>
-              </span>
-              <span class="text-right">
-                <span class="block text-[10px] text-white/70">Vence</span>
-                <strong class="font-bold tabular-nums">{{ vence(tarjeta) }}</strong>
-              </span>
-            </div>
-          </div>
-
-          <div class="flex flex-col items-start gap-2">
-            <p v-if="numero" class="text-[12px] font-bold text-aviso" role="status">
-              El número se ocultará en {{ restante }} s.
-            </p>
-            <BaseBoton
-              v-if="!numero"
-              variante="secundario"
-              @click="((pidiendoClave = true), (errorClave = null))"
-            >
-              <BaseIcono nombre="ojo" class="size-4" />
-              Ver el número completo
-            </BaseBoton>
-            <BaseBoton v-else variante="secundario" @click="ocultar">
-              <BaseIcono nombre="candado" class="size-4" />
-              Ocultar el número
-            </BaseBoton>
-            <BaseBoton variante="secundario" @click="((editando = true), (exito = null))">
-              <BaseIcono nombre="lapiz" class="size-4" />
-              Reemplazar la tarjeta
-            </BaseBoton>
-            <BaseBoton variante="discreto" @click="confirmarQuitar = true">
-              <BaseIcono nombre="cerrar" class="size-4" />
-              Quitar la tarjeta
-            </BaseBoton>
-          </div>
+          </form>
         </div>
+      </TarjetaCuenta>
 
-        <form
-          v-if="mostrarFormulario"
-          novalidate
-          class="grid max-w-[520px] gap-x-4 sm:grid-cols-2"
-          autocomplete="off"
-          @submit.prevent="guardar"
-        >
-          <BaseCampo
-            :model-value="datos.numero"
-            etiqueta="Número de la tarjeta"
-            modo-entrada="numeric"
-            autocompletar="cc-number"
-            :maximo="23"
-            :error="errores.numero"
-            class="sm:col-span-2"
-            @update:model-value="formatearNumero"
-          />
-          <BaseCampo
-            v-model="datos.titular"
-            etiqueta="Titular, como aparece en la tarjeta"
-            autocompletar="cc-name"
-            :maximo="80"
-            :error="errores.titular"
-            class="sm:col-span-2"
-          />
-          <BaseCampo
-            :model-value="datos.vence"
-            etiqueta="Vence (MM/AA)"
-            modo-entrada="numeric"
-            autocompletar="cc-exp"
-            :maximo="5"
-            :error="errores.vence"
-            @update:model-value="formatearVence"
-          />
-          <BaseCampo
-            v-model="datos.cvv"
-            etiqueta="Código de seguridad"
-            tipo="password"
-            modo-entrada="numeric"
-            autocompletar="cc-csc"
-            :maximo="4"
-            :error="errores.cvv"
-            ayuda="Los 3 o 4 dígitos del reverso. No se volverá a mostrar."
-          />
-          <div class="flex flex-col-reverse gap-2 sm:col-span-2 sm:flex-row sm:justify-end">
-            <BaseBoton v-if="tarjeta" variante="discreto" @click="editando = false">
-              Cancelar
-            </BaseBoton>
-            <BaseBoton tipo="submit" :cargando="enviando">
-              <BaseIcono nombre="candado" class="size-4" />
-              Guardar tarjeta cifrada
-            </BaseBoton>
-          </div>
-        </form>
+      <div class="flex flex-col gap-4">
+        <BilleteraDigital />
+        <CuentaBancariaPago />
       </div>
-    </TarjetaCuenta>
+    </div>
 
     <BaseDialogo
       :abierto="pidiendoClave"

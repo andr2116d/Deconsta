@@ -2,11 +2,12 @@ import { useSesionStore } from '@/features/acceso/stores/sesion'
 import { enviarJson } from '@/shared/api/http'
 import { enviarSellado, pedirSellado } from '@/shared/seguridad/sobre'
 
-import type { Proveedor, ProveedorResumen, TarjetaGuardada } from '../types'
+import type { CuentaPago, Proveedor, ProveedorResumen, TarjetaGuardada } from '../types'
 
 const PROVEEDOR = 'proveedor'
 const TARJETA = 'tarjeta'
 const REVELACION = 'tarjeta-revelacion'
+const CUENTA_BANCARIA = 'cuenta-bancaria'
 
 /** Cada sobre se ata a la cuenta de la sesión: el servidor no abre uno de otra cuenta. */
 const cuenta = () => useSesionStore().usuario?.id ?? ''
@@ -66,3 +67,11 @@ export const revelarTarjeta = (contrasena: string) =>
   )
 
 export const eliminarTarjeta = () => enviarJson<void>('/cuenta/tarjeta/eliminacion')
+
+export const consultarCuentaPago = () =>
+  pedirSellado<{ cuenta: CuentaPago | null }>('/cuenta/cuenta-bancaria', CUENTA_BANCARIA, cuenta())
+
+export const registrarCuentaPago = (datos: Record<string, unknown>) =>
+  enviarSellado<{ cuenta: CuentaPago }>('/cuenta/cuenta-bancaria', datos, CUENTA_BANCARIA, cuenta())
+
+export const eliminarCuentaPago = () => enviarJson<void>('/cuenta/cuenta-bancaria/eliminacion')

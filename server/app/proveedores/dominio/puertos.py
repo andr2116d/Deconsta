@@ -5,6 +5,8 @@ from uuid import UUID
 
 from app.acceso.dominio.puertos import RegistroAuditoria
 from app.proveedores.dominio.modelos import (
+    CuentaBancaria,
+    CuentaGuardada,
     DatosTarjeta,
     Proveedor,
     ProveedorDetectado,
@@ -46,12 +48,30 @@ class RepositorioTarjetas(Protocol):
     def eliminar(self, gerente_id: UUID) -> bool: ...
 
 
+class RepositorioCuentasPago(Protocol):
+    def de(self, gerente_id: UUID) -> CuentaGuardada | None: ...
+
+    def tiene_clave(self, gerente_id: UUID) -> bool: ...
+
+    def guardar(
+        self, gerente_id: UUID, cuenta: CuentaBancaria, clave: str | None, ahora: datetime
+    ) -> None:
+        """Sin clave se conserva la guardada, salvo que la cuenta ya no sea de un banco que se
+        maneja desde el celular: entonces se borra."""
+        ...
+
+    def eliminar(self, gerente_id: UUID) -> bool: ...
+
+
 class UnidadProveedores(Protocol):
     @property
     def proveedores(self) -> RepositorioProveedores: ...
 
     @property
     def tarjetas(self) -> RepositorioTarjetas: ...
+
+    @property
+    def cuentas_pago(self) -> RepositorioCuentasPago: ...
 
     @property
     def auditoria(self) -> RegistroAuditoria: ...

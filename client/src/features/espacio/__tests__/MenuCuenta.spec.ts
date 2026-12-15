@@ -80,7 +80,7 @@ describe('MenuCuenta', () => {
       'Mis datos personales',
       'Usuario y contraseña',
       'Mi rol y permisos',
-      'Tarjeta de pagos',
+      'Medios de pago',
       'Privacidad y autorizaciones',
       'Límites y categorías',
     ])

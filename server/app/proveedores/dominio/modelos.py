@@ -76,6 +76,61 @@ class CuentaBancaria:
     cci: str | None = None
 
 
+# Los bancos cuya app Deconsta sabe manejar en el celular del gerente para pagar por transferencia.
+NOMBRES_BCP = ("bcp", "banco de credito", "banco de credito del peru")
+
+
+def es_bcp(banco: str) -> bool:
+    """Si la entidad es el BCP, se haya elegido de la lista («BCP») o escrito a mano."""
+    sin_tildes = unicodedata.normalize("NFKD", banco).encode("ascii", "ignore").decode()
+    return " ".join(sin_tildes.casefold().replace(".", " ").split()) in NOMBRES_BCP
+
+
+def clave_internet_valida(clave: str) -> bool:
+    """La clave de internet del BCP: 6 dígitos."""
+    return re.fullmatch(r"\d{6}", clave) is not None
+
+
+def validar_billetera(
+    crudo: dict[str, object], errores: dict[str, str], prefijo: str = ""
+) -> PagoBilletera | None:
+    """Una billetera digital: Yape o Plin y su celular. Anota los errores con el prefijo."""
+    numero = solo_digitos(str(crudo.get("numero") or ""))
+    tipo = str(crudo.get("tipo") or "")
+    if tipo not in Billetera:
+        errores[f"{prefijo}tipo"] = "Elige Yape o Plin."
+    if not re.fullmatch(r"9\d{8}", numero):
+        errores[f"{prefijo}numero"] = "Escribe el celular de 9 dígitos que empieza en 9."
+    if tipo in Billetera and re.fullmatch(r"9\d{8}", numero):
+        return PagoBilletera(Billetera(tipo), numero)
+    return None
+
+
+def validar_cuenta(
+    crudo: dict[str, object], errores: dict[str, str], prefijo: str = ""
+) -> CuentaBancaria | None:
+    """Una cuenta bancaria. Anota los errores con el prefijo."""
+    banco = _texto(str(crudo.get("banco") or ""))
+    tipo = str(crudo.get("tipo") or "")
+    moneda = str(crudo.get("moneda") or "")
+    numero = solo_digitos(str(crudo.get("numero") or ""))
+    cci = solo_digitos(str(crudo.get("cci") or "")) or None
+    antes = len(errores)
+    if not banco or len(banco) > LARGO_NOMBRE:
+        errores[f"{prefijo}banco"] = "Escribe el banco."
+    if tipo not in TipoCuenta:
+        errores[f"{prefijo}tipo"] = "Elige ahorros o corriente."
+    if moneda not in Moneda:
+        errores[f"{prefijo}moneda"] = "Elige soles o dólares."
+    if not re.fullmatch(r"\d{6,20}", numero):
+        errores[f"{prefijo}numero"] = "Escribe el número de cuenta: de 6 a 20 dígitos."
+    if cci and not re.fullmatch(r"\d{20}", cci):
+        errores[f"{prefijo}cci"] = "El CCI tiene 20 dígitos."
+    if len(errores) > antes:
+        return None
+    return CuentaBancaria(banco, TipoCuenta(tipo), Moneda(moneda), numero, cci)
+
+
 @dataclass(frozen=True)
 class DatosProveedor:
     razon_social: str
@@ -122,35 +177,12 @@ class DatosProveedor:
         billetera = None
         crudo = datos.get("billetera")
         if isinstance(crudo, dict) and (crudo.get("numero") or crudo.get("tipo")):
-            numero = solo_digitos(str(crudo.get("numero") or ""))
-            tipo = str(crudo.get("tipo") or "")
-            if tipo not in Billetera:
-                errores["billetera.tipo"] = "Elige Yape o Plin."
-            if not re.fullmatch(r"9\d{8}", numero):
-                errores["billetera.numero"] = "Escribe el celular de 9 dígitos que empieza en 9."
-            if tipo in Billetera and re.fullmatch(r"9\d{8}", numero):
-                billetera = PagoBilletera(Billetera(tipo), numero)
+            billetera = validar_billetera(crudo, errores, "billetera.")
 
         cuenta = None
         crudo = datos.get("cuenta")
         if isinstance(crudo, dict) and (crudo.get("numero") or crudo.get("banco")):
-            banco = _texto(str(crudo.get("banco") or ""))
-            tipo = str(crudo.get("tipo") or "")
-            moneda = str(crudo.get("moneda") or "")
-            numero = solo_digitos(str(crudo.get("numero") or ""))
-            cci = solo_digitos(str(crudo.get("cci") or "")) or None
-            if not banco or len(banco) > LARGO_NOMBRE:
-                errores["cuenta.banco"] = "Escribe el banco."
-            if tipo not in TipoCuenta:
-                errores["cuenta.tipo"] = "Elige ahorros o corriente."
-            if moneda not in Moneda:
-                errores["cuenta.moneda"] = "Elige soles o dólares."
-            if not re.fullmatch(r"\d{6,20}", numero):
-                errores["cuenta.numero"] = "Escribe el número de cuenta: de 6 a 20 dígitos."
-            if cci and not re.fullmatch(r"\d{20}", cci):
-                errores["cuenta.cci"] = "El CCI tiene 20 dígitos."
-            if not any(c.startswith("cuenta.") for c in errores):
-                cuenta = CuentaBancaria(banco, TipoCuenta(tipo), Moneda(moneda), numero, cci)
+            cuenta = validar_cuenta(crudo, errores, "cuenta.")
 
         nombre_comercial = texto("nombre_comercial", LARGO_RAZON_SOCIAL)
         contacto = texto("contacto", LARGO_NOMBRE)
@@ -264,6 +296,16 @@ class DatosTarjeta:
         if errores:
             raise DatosTarjetaInvalidos(campos=errores)
         return cls(numero, titular, mes, anio, cvv)
+
+
+@dataclass(frozen=True)
+class CuentaGuardada:
+    """La cuenta bancaria del gerente, con la fecha en que la registró y si guarda su clave de
+    internet (la clave nunca sale)."""
+
+    cuenta: CuentaBancaria
+    registrada_en: datetime
+    con_clave: bool = False
 
 
 @dataclass(frozen=True)

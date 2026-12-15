@@ -206,10 +206,13 @@ class _OperacionPagos:
         exigir_cupo(self._limitador, (self._limite, str(sesion.usuario.id)))
 
     @staticmethod
-    def _sin_bloqueo(uow: UnidadPagos, sesion: SesionActiva) -> None:
-        """Una tras otra por cuenta: el bloqueo y los intentos se comprueban sin carreras."""
+    def _sin_bloqueo(uow: UnidadPagos, sesion: SesionActiva, *, por_yapeo: bool = False) -> None:
+        """Una tras otra por cuenta: el bloqueo y los intentos se comprueban sin carreras. El pago
+        de un yapeo ya hecho se registra aunque el registro se haya bloqueado mientras tanto."""
         usuario = sesion.usuario
         uow.cuentas.bloquear_cuenta(usuario.id)
+        if por_yapeo:
+            return
         if usuario.rol is Rol.ASISTENTE and (bloqueo := uow.bloqueos.vigente(usuario.id)):
             raise RegistroPagosBloqueado(bloqueo.bloqueado_en)
 
@@ -744,6 +747,12 @@ OMITIBLES = {
     EstadoComprobante.ILEGIBLE,
     EstadoComprobante.FALLIDO,
 }
+OMITIDA_YAPE = Comprobacion(
+    "verificacion",
+    "Verificación del voucher",
+    ResultadoComprobacion.AVISO,
+    "Deconsta hizo el yapeo y vio la constancia, pero la revisión automática no la aceptó.",
+)
 OMITIDA = Comprobacion(
     "verificacion",
     "Verificación del voucher",
@@ -761,9 +770,16 @@ class RegistrarPago(_OperacionPagos):
         comprobante_ids: list[UUID],
         *,
         omitir_verificacion: bool = False,
+        por_yapeo: bool = False,
+        medio: str = "Yape",
     ) -> PagoConDetalle:
         """Con `omitir_verificacion`, solo el gerente registra el pago de la cuota aunque el
-        sistema no haya aceptado sus vouchers: queda confirmado con confianza 0 y lo dice."""
+        sistema no haya aceptado sus vouchers: queda confirmado con confianza 0 y lo dice.
+
+        `por_yapeo` lo usa solo Pagar con Yape, nunca una ruta de pagos: Deconsta mismo hizo el
+        yapeo y vio la constancia, así que el pago queda confirmado aunque lo registre una
+        asistente, y se registra aunque la revisión no haya aceptado la captura. `medio` es con qué
+        se pagó («Yape», «Plin», «transferencia BCP»), para el aviso al gerente."""
         ids = list(dict.fromkeys(comprobante_ids))
         if not ids:
             mensaje = "Sube el comprobante del pago."
@@ -773,13 +789,13 @@ class RegistrarPago(_OperacionPagos):
             raise PagoInvalido(mensaje, campos={"comprobantes": mensaje})
         usuario = sesion.usuario
         gerente = usuario.rol is Rol.GERENTE
-        if omitir_verificacion and not gerente:
+        if omitir_verificacion and not (gerente or por_yapeo):
             raise SinPermiso()
         self._cupo(sesion)
         hoy = self._hoy()
         avisos = Avisos(self._publicador)
         with self._unidad() as uow:
-            self._sin_bloqueo(uow, sesion)
+            self._sin_bloqueo(uow, sesion, por_yapeo=por_yapeo)
             # Con la deuda tomada, dos registros de la misma cuota van uno tras otro.
             deuda, cuota = self._cuota_por_pagar(uow, sesion, deuda_id, numero, bloquear=True)
             comprobantes = [
@@ -794,7 +810,7 @@ class RegistrarPago(_OperacionPagos):
             )
             if omitir_verificacion:
                 importe, mora = self._sin_verificar(leidos, cuota.importe, esperada.mora)
-                lista = (OMITIDA, *lista)
+                lista = (OMITIDA_YAPE if por_yapeo else OMITIDA, *lista)
                 nivel = 0
             else:
                 if len(leidos) != len(comprobantes):
@@ -815,7 +831,7 @@ class RegistrarPago(_OperacionPagos):
                 comision=sum((d.comision or Decimal("0") for d in leidos), Decimal("0")),
                 lugar=leidos[0].lugar if leidos else None,
                 pagado_el=max(fechas, default=hoy),
-                estado=EstadoPago.CONFIRMADO if gerente else EstadoPago.POR_VERIFICAR,
+                estado=EstadoPago.CONFIRMADO if gerente or por_yapeo else EstadoPago.POR_VERIFICAR,
                 confianza=nivel,
                 comprobaciones=lista,
                 registrado_en=self._reloj(),
@@ -837,10 +853,13 @@ class RegistrarPago(_OperacionPagos):
                         "confianza": pago.confianza,
                         "comprobantes": len(pago.comprobantes),
                         "verificacion_omitida": omitir_verificacion,
+                        "por_yapeo": por_yapeo,
                     },
                 )
             )
-            if not gerente:
+            if por_yapeo and not gerente:
+                avisos.guardar(uow.notificaciones, self._aviso_yapeo(pago, deuda, medio))
+            elif not gerente:
                 avisos.guardar(uow.notificaciones, self._aviso_al_gerente(pago, deuda))
             nombre = _nombre(uow, usuario.id, {})
         avisos.enviar()
@@ -921,6 +940,36 @@ class RegistrarPago(_OperacionPagos):
         raise ImporteNoCoincide(
             f"{suman} {pagado}, más que la cuota de {esperado}{con_mora}. Quita el voucher que no "
             "corresponde a esta cuota."
+        )
+
+    @staticmethod
+    def _aviso_yapeo(pago: Pago, deuda: Deuda, medio: str = "Yape") -> Notificacion:
+        cuota = f" (cuota {pago.cuota} de {len(deuda.cuotas)})" if len(deuda.cuotas) > 1 else ""
+        importe = formatear_soles(pago.importe)
+        if medio == "Yape":
+            cuerpo = (
+                f"Yapeó {importe} por «{deuda.concepto}»{cuota} desde tu Yape. El pago quedó "
+                "confirmado con la constancia de Yape."
+            )
+        elif medio.startswith("transferencia"):
+            cuerpo = (
+                f"Transfirió {importe} por «{deuda.concepto}»{cuota} desde tu cuenta del BCP. El "
+                "pago quedó confirmado con la constancia del BCP."
+            )
+        else:
+            cuerpo = (
+                f"Pagó {importe} por «{deuda.concepto}»{cuota} con {medio}. El pago quedó "
+                f"confirmado con la constancia de {medio}."
+            )
+        return nueva_notificacion(
+            deuda.gerente_id,
+            TipoNotificacion.PAGO_CONFIRMADO,
+            f"pago:{pago.id}:yapeo",
+            f"Tu asistente pagó con {medio}",
+            cuerpo,
+            pago.registrado_en,
+            deuda_id=deuda.id,
+            cuenta_id=pago.registrado_por,
         )
 
     @staticmethod

@@ -46,6 +46,16 @@ class TarjetaNoRegistrada(ErrorProveedores):
     mensaje = "Todavía no registraste una tarjeta para pagar a tus proveedores."
 
 
+class DatosCuentaInvalidos(ErrorProveedores):
+    codigo = "DATOS_INVALIDOS"
+    mensaje = "Revisa los datos de la cuenta."
+
+
+class CuentaPagoNoRegistrada(ErrorProveedores):
+    codigo = "CUENTA_PAGO_NO_REGISTRADA"
+    mensaje = "Todavía no registraste tu cuenta bancaria."
+
+
 class ContrasenaIncorrecta(ErrorProveedores):
     codigo = "CONTRASENA_INCORRECTA"
     mensaje = "La contraseña no es correcta."

@@ -11,6 +11,7 @@ import BaseIcono from '@/shared/components/BaseIcono.vue'
 
 import { consultarProveedor, editarProveedor, registrarProveedor } from '../api/proveedores'
 import SelloCifrado from '../components/SelloCifrado.vue'
+import SelectorBanco from '../components/SelectorBanco.vue'
 import { BILLETERAS, MONEDAS, TIPOS_CUENTA, rucValido } from '../formato'
 import type { DatosProveedor, Moneda, TipoBilletera, TipoCuenta } from '../types'
 
@@ -232,12 +233,7 @@ async function guardar() {
           Cuenta bancaria (opcional)
         </legend>
         <div class="mt-2 grid gap-x-4 sm:grid-cols-2">
-          <BaseCampo
-            v-model="datos.cuenta.banco"
-            etiqueta="Banco"
-            :maximo="80"
-            :error="errores['cuenta.banco']"
-          />
+          <SelectorBanco v-model="datos.cuenta.banco" :error="errores['cuenta.banco']" />
           <div class="grid grid-cols-2 gap-x-3">
             <label class="mb-4 flex flex-col gap-1.5 text-[12px] font-bold">
               Tipo

@@ -1,0 +1,438 @@
+"""Casos de uso de Pagar con Yape, Plin o transferencia BCP.
+
+El gerente registra sus billeteras digitales (Yape, Plin, cada una con su clave) y nada más: no
+yapea. Quien paga es la asistente, con el celular y la cuenta de Yape del gerente. Un yapeo tarda lo
+que tarda Yape (medio minuto o más), así que corre en un hilo aparte y el navegador consulta por
+dónde va. Los yapeos viven en la memoria de la API: esto solo corre en la PC del gerente, con un
+solo proceso.
+
+Al terminar, la constancia se sube como el voucher de la cuota con el mismo caso de uso que usa el
+navegador y se analiza como cualquier otro. Luego la asistente registra el pago del yapeo: queda
+confirmado, porque el yapeo lo hizo Deconsta mismo.
+"""
+
+import logging
+import threading
+from collections.abc import Callable
+from uuid import UUID, uuid4
+
+from app.acceso.aplicacion.autenticar import SesionActiva
+from app.acceso.dominio.errores import SinPermiso
+from app.acceso.dominio.modelos import Rol
+from app.acceso.dominio.puertos import Reloj
+from app.categorias.aplicacion.categorias import espacio_de
+from app.pagos.aplicacion.pagos import (
+    ConsultarComprobante,
+    PagoConDetalle,
+    RegistrarPago,
+    SubirComprobante,
+)
+from app.pagos.dominio.modelos import EstadoComprobante, Proposito
+from app.proveedores.dominio.modelos import Billetera, Moneda, es_bcp, validar_billetera
+from app.yape.dominio.errores import (
+    MOTIVOS_VISIBLES,
+    BilleteraNoRegistrada,
+    CuentaPropia,
+    CuotaYaYapeada,
+    DatosBilleteraInvalidos,
+    FalloCelular,
+    RegistroPagosBloqueado,
+    VerificacionFallida,
+    YapeNoDisponible,
+    YapeoEnCurso,
+    YapeoNoEncontrado,
+    YapeoSinPago,
+    YapeSinConfigurar,
+)
+from app.yape.dominio.modelos import (
+    BilleteraGuardada,
+    Constancia,
+    Destino,
+    Envio,
+    Paso,
+    Yapeo,
+    clave_valida,
+    titular_coincide,
+)
+from app.yape.dominio.puertos import (
+    Billeteras,
+    BuscadorDestinos,
+    CelularBcp,
+    CelularPlin,
+    CelularYape,
+    CuentasBanco,
+    NombresGerente,
+    VerificadorBilleteras,
+)
+
+logger = logging.getLogger(__name__)
+
+Lanzador = Callable[[Callable[[], None]], None]
+# Hace el pago en el celular, avisando cada paso, y devuelve la constancia.
+Pagador = Callable[[Callable[[Paso], None]], Constancia]
+
+
+def en_hilo(tarea: Callable[[], None]) -> None:
+    threading.Thread(target=tarea, name="yapeo", daemon=True).start()
+
+
+class Yapeos:
+    """Todos los casos de uso comparten el registro de yapeos y el candado del celular."""
+
+    def __init__(
+        self,
+        celular: CelularYape | None,
+        destinos: BuscadorDestinos,
+        billeteras: Billeteras,
+        subir_comprobante: SubirComprobante,
+        consultar_comprobante: ConsultarComprobante,
+        registrar_pago: RegistrarPago,
+        reloj: Reloj,
+        *,
+        celular_plin: CelularPlin | None = None,
+        celular_bcp: CelularBcp | None = None,
+        cuentas: CuentasBanco | None = None,
+        verificador: VerificadorBilleteras | None = None,
+        nombres: NombresGerente | None = None,
+        lanzar: Lanzador = en_hilo,
+    ) -> None:
+        # Con el celular de pagos, cada billetera nueva se verifica en Sip antes de guardarse.
+        self._verificador = verificador
+        self._nombres = nombres
+        self._verificando = False
+        self._celular = celular
+        # Plin, desde el banco del gerente (BBVA), en el mismo celular.
+        self._celular_plin = celular_plin
+        # Transferencias a cuentas del BCP, desde la cuenta del BCP del gerente.
+        self._celular_bcp = celular_bcp
+        self._cuentas = cuentas
+        self._destinos = destinos
+        self._billeteras = billeteras
+        self._subir = subir_comprobante
+        self._consultar_comprobante = consultar_comprobante
+        self._registrar_pago = registrar_pago
+        self._reloj = reloj
+        self._lanzar = lanzar
+        self._candado = threading.Lock()
+        self._yapeos: dict[UUID, Yapeo] = {}
+
+    # Las billeteras, solo el gerente
+
+    def _gerente(self, sesion: SesionActiva) -> UUID:
+        if sesion.usuario.rol is not Rol.GERENTE:
+            raise SinPermiso()
+        return sesion.usuario.id
+
+    def billeteras(self, sesion: SesionActiva) -> list[BilleteraGuardada]:
+        return self._billeteras.listar(self._gerente(sesion))
+
+    def guardar_billetera(
+        self, sesion: SesionActiva, datos: dict[str, object]
+    ) -> list[BilleteraGuardada]:
+        """Una billetera por tipo: registrarla otra vez la reemplaza. Cada una necesita su clave
+        la primera vez; después, sin clave, se conserva la guardada."""
+        gerente_id = self._gerente(sesion)
+        errores: dict[str, str] = {}
+        billetera = validar_billetera(datos, errores)
+        clave = str(datos.get("clave") or "").strip() or None
+        if billetera:
+            nombre = "Yape" if billetera.tipo is Billetera.YAPE else "Plin"
+            if clave is not None and not clave_valida(clave, billetera.tipo.value):
+                errores["clave"] = (
+                    "La clave de Yape son 6 dígitos."
+                    if billetera.tipo is Billetera.YAPE
+                    else "La clave de Plin tiene de 4 a 20 caracteres, sin espacios."
+                )
+            elif clave is None and self._billeteras.clave(gerente_id, billetera.tipo.value) is None:
+                errores["clave"] = f"Escribe la clave con la que entras a {nombre}."
+        if errores or billetera is None:
+            raise DatosBilleteraInvalidos(campos=errores)
+        anterior = next(
+            (b for b in self._billeteras.listar(gerente_id) if b.tipo == billetera.tipo.value),
+            None,
+        )
+        if anterior is None or anterior.numero != billetera.numero:
+            self._verificar(gerente_id, billetera.tipo.value, billetera.numero, clave)
+        self._billeteras.guardar(
+            gerente_id, billetera.tipo.value, billetera.numero, clave, self._reloj()
+        )
+        return self._billeteras.listar(gerente_id)
+
+    def _verificar(self, gerente_id: UUID, tipo: str, numero: str, clave: str | None) -> None:
+        """Que el celular tenga esa billetera y esté a nombre del gerente (nombres y apellidos de
+        Mis datos), según Sip. Sin el celular de pagos (Pagar con Yape apagado) no se verifica:
+        tampoco se puede pagar con ella. El celular hace una cosa a la vez."""
+        if self._verificador is None or self._nombres is None:
+            return
+        nombre = self._nombres.nombre_completo(gerente_id)
+        if not nombre:
+            raise VerificacionFallida("Completa tus nombres y apellidos en Mis datos.")
+        # El PIN del celular es la clave de Yape del gerente.
+        pin = (clave if tipo == "yape" else None) or self._billeteras.clave(gerente_id, "yape")
+        with self._candado:
+            if self._verificando or any(not y.terminado for y in self._yapeos.values()):
+                raise YapeoEnCurso(
+                    "Estamos procesando un pago. Espera a que termine e inténtalo otra vez."
+                )
+            self._verificando = True
+        try:
+            resultado = self._verificador.titular_de(numero, pin or "")
+        except FalloCelular as error:
+            logger.warning("Verificación de billetera detenida: %s", error.codigo)
+            raise VerificacionFallida() from error
+        finally:
+            self._verificando = False
+        medio = "Yape" if tipo == "yape" else "Plin"
+        if resultado.nombre is None:
+            raise DatosBilleteraInvalidos(
+                campos={"numero": "Ese número no tiene ninguna billetera digital. Verifícalo."}
+            )
+        if not any(d.casefold() == tipo for d in resultado.destinos):
+            raise DatosBilleteraInvalidos(
+                campos={"numero": f"Ese número no tiene {medio}. Verifícalo."}
+            )
+        if not titular_coincide(resultado.nombre, (nombre,)):
+            raise DatosBilleteraInvalidos(
+                campos={
+                    "numero": f"Ese número no está registrado a un {medio} a tu nombre. "
+                    "Verifica el número."
+                }
+            )
+
+    def quitar_billetera(self, sesion: SesionActiva, tipo: str) -> None:
+        if not self._billeteras.quitar(self._gerente(sesion), tipo):
+            raise BilleteraNoRegistrada()
+
+    # El yapeo, solo la asistente
+
+    @property
+    def habilitado(self) -> bool:
+        return self._celular is not None
+
+    def _asistente(self, sesion: SesionActiva) -> CelularYape:
+        if self._celular is None:
+            raise YapeNoDisponible()
+        if sesion.usuario.rol is not Rol.ASISTENTE:
+            raise SinPermiso()
+        return self._celular
+
+    def conectado(self, sesion: SesionActiva) -> bool:
+        return self._asistente(sesion).conectado()
+
+    def configurado(self, sesion: SesionActiva, billetera: str = "yape") -> bool:
+        """Si el gerente registró ese medio con su clave (y en esta PC se puede pagar con él)."""
+        self._asistente(sesion)
+        return self._configurado(espacio_de(sesion), billetera)
+
+    def _configurado(self, gerente_id: UUID, medio: str) -> bool:
+        if medio == "bcp":
+            if self._celular_bcp is None or self._cuentas is None:
+                return False
+            cuenta = self._cuentas.cuenta(gerente_id)
+            return (
+                cuenta is not None
+                and es_bcp(cuenta.banco)
+                and cuenta.moneda is Moneda.SOLES
+                and self._cuentas.clave(gerente_id) is not None
+            )
+        if medio == "plin" and self._celular_plin is None:
+            return False
+        return self._billeteras.clave(gerente_id, medio) is not None
+
+    def _elegir(self, gerente_id: UUID, deuda_id: UUID, cuota: int | None) -> Destino:
+        """El primer medio del proveedor que el gerente configuró (su billetera antes que su
+        cuenta); si no configuró ninguno, el primero, para decir qué falta."""
+        opciones = self._destinos.destinos(gerente_id, deuda_id, cuota)
+        configurados = (d for d in opciones if self._configurado(gerente_id, d.billetera))
+        return next(configurados, opciones[0])
+
+    def destino(self, sesion: SesionActiva, deuda_id: UUID, cuota: int | None) -> Destino:
+        self._asistente(sesion)
+        return self._elegir(espacio_de(sesion), deuda_id, cuota)
+
+    def iniciar(self, sesion: SesionActiva, deuda_id: UUID, cuota: int) -> Yapeo:
+        celular = self._asistente(sesion)
+        gerente_id = espacio_de(sesion)
+        destino = self._elegir(gerente_id, deuda_id, cuota)
+        pagar = self._pago(celular, gerente_id, destino)
+        if self._destinos.registro_bloqueado(sesion.usuario.id):
+            raise RegistroPagosBloqueado()
+        with self._candado:
+            if self._verificando or any(not y.terminado for y in self._yapeos.values()):
+                raise YapeoEnCurso()
+            if any(
+                (y.gerente_id, y.destino.deuda_id, y.destino.cuota)
+                == (gerente_id, deuda_id, destino.cuota)
+                and y.envio is not Envio.NO
+                for y in self._yapeos.values()
+            ):
+                raise CuotaYaYapeada()
+            yapeo = Yapeo(
+                id=uuid4(),
+                gerente_id=gerente_id,
+                usuario_id=sesion.usuario.id,
+                destino=destino,
+                iniciado_en=self._reloj(),
+            )
+            self._yapeos[yapeo.id] = yapeo
+        self._lanzar(lambda: self._correr(pagar, sesion, yapeo))
+        return yapeo
+
+    def _pago(self, celular: CelularYape, gerente_id: UUID, destino: Destino) -> Pagador:
+        """Con qué se paga, según la billetera del proveedor: Yape con la app de Yape; Plin desde
+        el banco del gerente, eligiendo Plin como entidad de destino. El PIN del celular es la
+        clave de Yape del gerente."""
+        clave_yape = self._billeteras.clave(gerente_id, "yape")
+        if destino.billetera == "bcp":
+            return self._transferencia(gerente_id, destino, clave_yape or "")
+        if destino.billetera == "plin":
+            clave_plin = self._billeteras.clave(gerente_id, "plin")
+            celular_plin = self._celular_plin
+            if clave_plin is None or celular_plin is None:
+                raise YapeSinConfigurar(
+                    "Tu gerente aún no registró su Plin con su clave en su billetera digital."
+                )
+            pin = clave_yape or ""
+            return lambda avance: celular_plin.plinear(
+                destino.numero, destino.importe, "Plin", clave_plin, pin, avance
+            )
+        if clave_yape is None:
+            raise YapeSinConfigurar()
+        return lambda avance: celular.yapear(destino.numero, destino.importe, clave_yape, avance)
+
+    @staticmethod
+    def _mensaje(error: FalloCelular | None, yapeo: Yapeo) -> str:
+        """Lo que ve quien paga: el motivo del banco si es del pago (saldo, titular…); si no, lo
+        que pasó con el dinero, sin detalles de cómo se hace el pago."""
+        if error is not None and error.codigo in MOTIVOS_VISIBLES:
+            return error.mensaje
+        app = {"bcp": "el BCP", "plin": "BBVA"}.get(yapeo.destino.billetera, "Yape")
+        if yapeo.envio is Envio.SI:
+            return (
+                "El pago se realizó, pero no pudimos obtener su constancia. Pídesela a tu gerente "
+                "y súbela como voucher."
+            )
+        if yapeo.envio is Envio.EN_DUDA:
+            return (
+                "No pudimos confirmar si el pago se realizó. Pídele a tu gerente que revise sus "
+                f"movimientos en {app} antes de volver a pagar esta cuota."
+            )
+        return (
+            "El servicio de pagos no pudo completar el pago. No se envió dinero: inténtalo otra "
+            "vez en un momento."
+        )
+
+    def _transferencia(self, gerente_id: UUID, destino: Destino, pin: str) -> Pagador:
+        """A terceros BCP: de la cuenta del BCP del gerente, en soles, a la del proveedor."""
+        celular_bcp = self._celular_bcp
+        cuenta = self._cuentas.cuenta(gerente_id) if self._cuentas else None
+        clave = self._cuentas.clave(gerente_id) if self._cuentas else None
+        if (
+            celular_bcp is None
+            or cuenta is None
+            or clave is None
+            or not es_bcp(cuenta.banco)
+            or cuenta.moneda is not Moneda.SOLES
+        ):
+            raise YapeSinConfigurar(
+                "Tu gerente aún no registró su cuenta del BCP en soles con su clave de internet en "
+                "Medios de pago."
+            )
+        if cuenta.numero == destino.numero:
+            raise CuentaPropia()
+        origen = cuenta.numero
+        return lambda avance: celular_bcp.transferir(
+            destino.numero, destino.importe, destino.titulares, origen, clave, pin, avance
+        )
+
+    def consultar(self, sesion: SesionActiva, yapeo_id: UUID) -> Yapeo:
+        """Lo ve quien lo empezó."""
+        self._asistente(sesion)
+        yapeo = self._yapeos.get(yapeo_id)
+        if yapeo is None or yapeo.usuario_id != sesion.usuario.id:
+            raise YapeoNoEncontrado()
+        return yapeo
+
+    def captura(self, sesion: SesionActiva, yapeo_id: UUID) -> bytes:
+        yapeo = self.consultar(sesion, yapeo_id)
+        if yapeo.captura is None:
+            raise YapeoNoEncontrado("Este yapeo no tiene una constancia por descargar.")
+        return yapeo.captura
+
+    def registrar_pago(self, sesion: SesionActiva, yapeo_id: UUID) -> PagoConDetalle:
+        """El pago de la cuota con la constancia del yapeo, confirmado. Si la revisión no aceptó la
+        captura, se registra igual y lo dice: el dinero salió y Deconsta vio la constancia."""
+        yapeo = self.consultar(sesion, yapeo_id)
+        if yapeo.envio is not Envio.SI or yapeo.comprobante_id is None:
+            raise YapeoSinPago()
+        comprobante = self._consultar_comprobante.ejecutar(sesion, yapeo.comprobante_id)
+        listo = comprobante.comprobante.estado is EstadoComprobante.LISTO
+        pago = self._registrar_pago.ejecutar(
+            sesion,
+            yapeo.destino.deuda_id,
+            yapeo.destino.cuota,
+            [yapeo.comprobante_id],
+            omitir_verificacion=not listo,
+            por_yapeo=True,
+            medio=yapeo.destino.medio,
+        )
+        yapeo.pago_id = pago.pago.id
+        return pago
+
+    def _correr(self, pagar: Pagador, sesion: SesionActiva, yapeo: Yapeo) -> None:
+        destino = yapeo.destino
+
+        def avance(paso: Paso) -> None:
+            yapeo.paso = paso
+            if paso is Paso.ENVIANDO:
+                # Desde aquí, si algo falla sin constancia, el dinero pudo salir.
+                yapeo.envio = Envio.EN_DUDA
+
+        try:
+            constancia = pagar(avance)
+        except FalloCelular as error:
+            if yapeo.paso is Paso.CONSTANCIA:
+                # La app ya mostró el pago hecho: lo que falló fue traer la constancia.
+                yapeo.envio = Envio.SI
+            elif not error.en_duda:
+                yapeo.envio = Envio.NO
+            yapeo.fallar(error.codigo, self._mensaje(error, yapeo), self._reloj())
+            logger.warning("Yapeo %s detenido: %s (%s)", yapeo.id, error.codigo, error.mensaje)
+            return
+        except Exception:
+            logger.exception("Yapeo %s: error inesperado", yapeo.id)
+            yapeo.fallar("ERROR_INTERNO", self._mensaje(None, yapeo), self._reloj())
+            return
+
+        yapeo.envio = Envio.SI
+        yapeo.destinatario = constancia.destinatario
+        yapeo.operacion = constancia.operacion
+        yapeo.captura_formato = constancia.formato
+        app = {"bcp": "El BCP", "plin": "Plin"}.get(destino.billetera, "Yape")
+        if constancia.importe is not None and constancia.importe != destino.importe:
+            yapeo.avisos.append(
+                f"{app} muestra S/ {constancia.importe} y la cuota es S/ {destino.importe}."
+            )
+        yapeo.paso = Paso.SUBIENDO
+        try:
+            comprobante = self._subir.ejecutar(
+                sesion,
+                destino.deuda_id,
+                destino.cuota,
+                constancia.imagen,
+                f"{destino.billetera}-{self._reloj():%Y%m%d-%H%M%S}.{constancia.formato}",
+                Proposito.PAGO,
+            )
+        except Exception as error:
+            logger.warning(
+                "Yapeo %s: la constancia no se subió (%s)", yapeo.id, type(error), exc_info=True
+            )
+            yapeo.captura = constancia.imagen
+            yapeo.avisos.append(
+                "El pago se hizo, pero su constancia no se pudo subir como voucher. Descárgala y "
+                "súbela desde Pagos por completar."
+            )
+        else:
+            yapeo.comprobante_id = comprobante.id
+        yapeo.paso = Paso.LISTO
+        yapeo.terminado_en = self._reloj()

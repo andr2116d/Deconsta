@@ -4,6 +4,7 @@ import { RouterLink } from 'vue-router'
 
 import type { Rol } from '@/features/acceso/types'
 import { formatearSoles } from '@/features/reglas/importes'
+import PagarConYape from '@/features/yape/components/PagarConYape.vue'
 import BaseAviso from '@/shared/components/BaseAviso.vue'
 import BaseBoton from '@/shared/components/BaseBoton.vue'
 import BaseIcono from '@/shared/components/BaseIcono.vue'
@@ -108,6 +109,11 @@ const texto = computed(() => {
     >
       {{ registro.avisos.join(' ') }}
     </BaseAviso>
+
+    <PagarConYape
+      v-if="rol === 'asistente' && deuda.estado === 'registrada'"
+      :deuda-id="deuda.id"
+    />
 
     <div class="flex flex-col justify-center gap-2 sm:flex-row">
       <BaseBoton @click="emit('otra')">

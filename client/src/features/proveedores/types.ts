@@ -17,6 +17,13 @@ export interface CuentaProveedor {
   cci: string | null
 }
 
+/** La cuenta bancaria del gerente, en sus medios de pago. */
+export interface CuentaPago extends CuentaProveedor {
+  /** Si guarda la clave de internet (solo del BCP): con ella sus asistentes transfieren. */
+  con_clave: boolean
+  registrada_en: string
+}
+
 /** En la lista: las cuentas y billeteras van ocultas («•••• 4821»). */
 export interface ProveedorResumen {
   id: string

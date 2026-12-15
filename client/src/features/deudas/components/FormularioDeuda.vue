@@ -298,7 +298,11 @@ async function enviar() {
         :error="errores.codigo_pago"
         ayuda="Lo que se da al pagar: suministro, código de cliente o número de crédito."
       />
-      <BaseAviso v-if="corregido && rol === 'asistente'" tono="aviso" class="mt-1">
+      <BaseAviso
+        v-if="corregido && rol === 'asistente' && !documento.proveedor"
+        tono="aviso"
+        class="mt-1"
+      >
         Cambiaste el importe o el código de pago del documento. Si los envías así, tu gerente deberá
         autorizar esta deuda antes de pagarla.
       </BaseAviso>
@@ -417,7 +421,9 @@ async function enviar() {
           {{
             rol === 'gerente'
               ? 'Quedará registrada a tu nombre, sin esperar autorización.'
-              : 'Tu gerente recibirá un aviso y podrá revisarla.'
+              : documento.proveedor
+                ? 'Es de un proveedor registrado: no espera a tu gerente.'
+                : 'Tu gerente recibirá un aviso y podrá revisarla.'
           }}
         </p>
         <BaseBoton tipo="submit" :cargando="enviando">

@@ -14,6 +14,7 @@ from app.acceso.infraestructura.persistencia import RegistroAuditoriaSql
 from app.proveedores.dominio.modelos import (
     Billetera,
     CuentaBancaria,
+    CuentaGuardada,
     DatosProveedor,
     DatosTarjeta,
     Moneda,
@@ -22,6 +23,7 @@ from app.proveedores.dominio.modelos import (
     ProveedorDetectado,
     TarjetaGuardada,
     TipoCuenta,
+    es_bcp,
     huella_ruc,
     marca_de,
 )
@@ -281,6 +283,88 @@ class RepositorioTarjetasSql:
         return bool(resultado.rowcount)
 
 
+def contexto_cuenta_pago(gerente_id: UUID, campo: str = "datos") -> str:
+    return f"cuenta_pago.{campo}:{gerente_id}"
+
+
+def cuenta_desde_json(crudo: str) -> CuentaBancaria:
+    datos: dict[str, Any] = json.loads(crudo)
+    return CuentaBancaria(
+        datos["banco"],
+        TipoCuenta(datos["tipo"]),
+        Moneda(datos["moneda"]),
+        datos["numero"],
+        datos.get("cci"),
+    )
+
+
+class RepositorioCuentasPagoSql:
+    """La cuenta bancaria del gerente, cifrada con su fila como contexto. Su clave de internet va
+    en columna aparte y con su propio contexto: aquí nunca se descifra."""
+
+    def __init__(self, conexion: Connection, cifrador: CifradorDatos) -> None:
+        self._conexion = conexion
+        self._cifrador = cifrador
+
+    def de(self, gerente_id: UUID) -> CuentaGuardada | None:
+        fila = self._conexion.execute(
+            text(
+                "SELECT datos_cifrados, registrada_en, clave_cifrada IS NOT NULL AS con_clave"
+                " FROM cuenta_pago WHERE gerente_id = :gerente_id"
+            ),
+            {"gerente_id": gerente_id},
+        ).first()
+        if fila is None:
+            return None
+        cuenta = cuenta_desde_json(
+            self._cifrador.descifrar(fila.datos_cifrados, contexto_cuenta_pago(gerente_id))
+        )
+        return CuentaGuardada(cuenta, fila.registrada_en, fila.con_clave)
+
+    def tiene_clave(self, gerente_id: UUID) -> bool:
+        guardada = self.de(gerente_id)
+        return guardada is not None and guardada.con_clave
+
+    def guardar(
+        self, gerente_id: UUID, cuenta: CuentaBancaria, clave: str | None, ahora: datetime
+    ) -> None:
+        datos = json.dumps(
+            {
+                "banco": cuenta.banco,
+                "tipo": cuenta.tipo.value,
+                "moneda": cuenta.moneda.value,
+                "numero": cuenta.numero,
+                "cci": cuenta.cci,
+            }
+        )
+        # Sin clave nueva se conserva la guardada, salvo que la cuenta ya no sea del BCP.
+        conservar = "cuenta_pago.clave_cifrada" if es_bcp(cuenta.banco) else "NULL"
+        self._conexion.execute(
+            text(
+                "INSERT INTO cuenta_pago (gerente_id, datos_cifrados, clave_cifrada, registrada_en)"
+                " VALUES (:gerente_id, :datos, :clave, :ahora)"
+                " ON CONFLICT (gerente_id) DO UPDATE SET datos_cifrados = excluded.datos_cifrados,"
+                f" clave_cifrada = COALESCE(excluded.clave_cifrada, {conservar}),"
+                " registrada_en = excluded.registrada_en"
+            ),
+            {
+                "gerente_id": gerente_id,
+                "datos": self._cifrador.cifrar(datos, contexto_cuenta_pago(gerente_id)),
+                "clave": self._cifrador.cifrar(clave, contexto_cuenta_pago(gerente_id, "clave"))
+                if clave and es_bcp(cuenta.banco)
+                else None,
+                "ahora": ahora,
+            },
+        )
+
+    def eliminar(self, gerente_id: UUID) -> bool:
+        resultado = self._conexion.execute(
+            text("DELETE FROM cuenta_pago WHERE gerente_id = :gerente_id"),
+            {"gerente_id": gerente_id},
+        )
+        return bool(resultado.rowcount)
+
+
 class UnidadProveedoresSql:
     def __init__(self, motor: Engine, cifrador: CifradorDatos) -> None:
         self._motor = motor
@@ -291,6 +375,7 @@ class UnidadProveedoresSql:
         self._transaccion = self._conexion.begin()
         self.proveedores = RepositorioProveedoresSql(self._conexion, self._cifrador)
         self.tarjetas = RepositorioTarjetasSql(self._conexion, self._cifrador)
+        self.cuentas_pago = RepositorioCuentasPagoSql(self._conexion, self._cifrador)
         self.auditoria = RegistroAuditoriaSql(self._conexion)
         return self
 

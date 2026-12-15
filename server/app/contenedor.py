@@ -126,8 +126,11 @@ from app.proveedores.aplicacion.proveedores import (
     RegistrarProveedor,
 )
 from app.proveedores.aplicacion.tarjeta import (
+    ConsultarCuentaPago,
     ConsultarTarjeta,
+    EliminarCuentaPago,
     EliminarTarjeta,
+    RegistrarCuentaPago,
     RegistrarTarjeta,
     RevelarTarjeta,
 )
@@ -148,6 +151,14 @@ from app.reportes.aplicacion.correo import EnviarReporteMes
 from app.reportes.aplicacion.reportes import ConsultarReporteMes, ConsultarSerieMensual
 from app.reportes.infraestructura.pdf import nombre_archivo, pdf_del_reporte
 from app.reportes.infraestructura.persistencia import UnidadReportesSql
+from app.yape.aplicacion.yapeos import Yapeos
+from app.yape.infraestructura.adb import CelularAdb
+from app.yape.infraestructura.bbva import CelularBbva
+from app.yape.infraestructura.bcp import CelularBcp
+from app.yape.infraestructura.destinos import BuscadorDestinosSql
+from app.yape.infraestructura.guia import guia_de
+from app.yape.infraestructura.persistencia import BilleterasSql, CuentasBancoSql, NombresSql
+from app.yape.infraestructura.sip import CelularSip
 
 
 def ahora_utc() -> datetime:
@@ -238,6 +249,9 @@ class Contenedor:
     registrar_tarjeta: RegistrarTarjeta
     revelar_tarjeta: RevelarTarjeta
     eliminar_tarjeta: EliminarTarjeta
+    consultar_cuenta_pago: ConsultarCuentaPago
+    registrar_cuenta_pago: RegistrarCuentaPago
+    eliminar_cuenta_pago: EliminarCuentaPago
     consultar_documento: ConsultarDocumento
     leer_contenido: LeerContenido
     listar_bloqueos: ListarBloqueos
@@ -283,6 +297,7 @@ class Contenedor:
     consultar_serie_mensual: ConsultarSerieMensual
     consultar_reporte_mes: ConsultarReporteMes
     enviar_reporte_mes: EnviarReporteMes
+    yapeos: Yapeos
 
     @classmethod
     def crear(
@@ -389,6 +404,44 @@ class Contenedor:
             zona,
         )
         historial = (lambda: UnidadHistorialSql(motor, cifrador), reloj, zona)
+        subir_comprobante = SubirComprobante(
+            *pagos,
+            almacen=componentes.almacen,
+            inspector=componentes.inspector,
+            huellero=componentes.cifrador,
+            cola=cola_comprobantes,
+        )
+        yapeos = Yapeos(
+            CelularAdb(adb=config.yape_adb, serial=config.yape_serial, guia=guia_de(config))
+            if config.yape_habilitado
+            else None,
+            BuscadorDestinosSql(pagos[0], unidad_proveedores, cifrador),
+            BilleterasSql(motor, cifrador),
+            subir_comprobante,
+            ConsultarComprobante(*pagos),
+            RegistrarPago(*pagos),
+            reloj,
+            celular_plin=CelularBbva(
+                adb=config.yape_adb, serial=config.yape_serial, guia=guia_de(config)
+            )
+            if config.yape_habilitado
+            else None,
+            celular_bcp=CelularBcp(
+                adb=config.yape_adb, serial=config.yape_serial, guia=guia_de(config)
+            )
+            if config.yape_habilitado
+            else None,
+            cuentas=CuentasBancoSql(motor, cifrador),
+            verificador=CelularSip(
+                clave=config.sip_clave.get_secret_value() if config.sip_clave else None,
+                adb=config.yape_adb,
+                serial=config.yape_serial,
+                guia=guia_de(config),
+            )
+            if config.yape_habilitado
+            else None,
+            nombres=NombresSql(unidad),
+        )
 
         return cls(
             config=config,
@@ -463,10 +516,15 @@ class Contenedor:
             registrar_tarjeta=RegistrarTarjeta(*tarjeta),
             revelar_tarjeta=RevelarTarjeta(*tarjeta, contrasenas),
             eliminar_tarjeta=EliminarTarjeta(*tarjeta),
+            consultar_cuenta_pago=ConsultarCuentaPago(*tarjeta),
+            registrar_cuenta_pago=RegistrarCuentaPago(*tarjeta),
+            eliminar_cuenta_pago=EliminarCuentaPago(*tarjeta),
             leer_contenido=LeerContenido(*documentos, almacen=componentes.almacen),
             listar_bloqueos=ListarBloqueos(*documentos),
             levantar_bloqueo=LevantarBloqueo(*documentos),
-            registrar_deuda=RegistrarDeuda(*deudas),
+            registrar_deuda=RegistrarDeuda(
+                *deudas, proveedores=BuscadorProveedoresSql(motor, cifrador)
+            ),
             listar_deudas=ListarDeudas(*deudas),
             consultar_deuda=ConsultarDeuda(*deudas),
             consultar_calendario=ConsultarCalendario(*deudas),
@@ -482,13 +540,7 @@ class Contenedor:
             suscribir_dispositivo=SuscribirDispositivo(*dispositivo),
             quitar_dispositivo=QuitarDispositivo(*dispositivo),
             listar_por_pagar=ListarPorPagar(*pagos),
-            subir_comprobante=SubirComprobante(
-                *pagos,
-                almacen=componentes.almacen,
-                inspector=componentes.inspector,
-                huellero=componentes.cifrador,
-                cola=cola_comprobantes,
-            ),
+            subir_comprobante=subir_comprobante,
             consultar_comprobante=ConsultarComprobante(*pagos),
             completar_comprobante=CompletarComprobante(*pagos, huellero=componentes.cifrador),
             leer_comprobante=LeerComprobante(*pagos, almacen=componentes.almacen),
@@ -512,6 +564,7 @@ class Contenedor:
             consultar_panel=ConsultarPanel(lambda: UnidadPanelSql(motor, cifrador), reloj, zona),
             consultar_serie_mensual=ConsultarSerieMensual(reportes, reloj, zona),
             consultar_reporte_mes=ConsultarReporteMes(reportes, reloj, zona),
+            yapeos=yapeos,
             enviar_reporte_mes=EnviarReporteMes(
                 ConsultarReporteMes(reportes, reloj, zona),
                 reportes,

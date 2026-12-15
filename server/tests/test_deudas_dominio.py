@@ -67,6 +67,7 @@ def evaluar(
     leido: DatosLeidos | None = LEIDO,
     senales: tuple[Senal, ...] = (),
     limite: Decimal | None = Decimal("2000"),
+    proveedor_registrado: bool = False,
 ) -> tuple[MotivoEspera, ...]:
     resultado = evaluar_registro(
         registra=registra,
@@ -75,6 +76,7 @@ def evaluar(
         limite=limite,
         identidades=[GERENTE],
         corregidos=campos_corregidos(datos_deuda, leido),
+        proveedor_registrado=proveedor_registrado,
     )
     return resultado.motivos
 
@@ -278,3 +280,12 @@ def test_no_se_anula_una_deuda_con_un_pago_por_verificar_ni_una_ya_pagada() -> N
     pendiente = cronograma(EstadoPago.CONFIRMADO, None)
     pendiente.anular(uuid4(), datetime.now(UTC), "Se canceló el préstamo")
     assert pendiente.estado is EstadoDeuda.ANULADA
+
+
+def test_la_factura_de_un_proveedor_registrado_no_espera_nada() -> None:
+    otro = DatosLeidos(**{**LEIDO.__dict__, "titular_nombre": "INMOBILIARIA PRIMAVERA SAC"})
+    dudosa = Senal(Capa.IA, "AUTENTICIDAD_DUDOSA", "Tipografía distinta.", Riesgo.MEDIO)
+    caso = datos(cuotas=[CuotaEnviada(date(2026, 10, 28), "2400.00")], codigo_pago="11112222")
+    assert evaluar(caso, leido=otro, senales=(dudosa,))
+
+    assert evaluar(caso, leido=otro, senales=(dudosa,), proveedor_registrado=True) == ()

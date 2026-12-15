@@ -162,6 +162,7 @@ Todas las variables están documentadas en [`.env.example`](.env.example). Las p
 | IA y OCR | `IA_PROVEEDOR` (`api` · `claude_code`), `ANTHROPIC_API_KEY`, `IA_MODELO`, `IA_ESFUERZO`, `OCR_HILOS` |
 | Sesión | `SESION_DURACION_MINUTOS`, `SESION_RECORDADA_DIAS`, `COOKIE_SESION_NOMBRE`, `COOKIE_SEGURA` |
 | Límites | `LIMITE_*` y `VENTANA_*_SEGUNDOS` por operación |
+| Yape (solo local) | `YAPE_HABILITADO`, `YAPE_ADB`, `YAPE_SERIAL` |
 
 `ANTHROPIC_API_KEY` sale de la Claude Console (una suscripción de Claude no sirve para una app
 desplegada). Sin ella, la revisión con IA queda incompleta y lo que registra una asistente espera la
@@ -171,6 +172,96 @@ En desarrollo, `IA_PROVEEDOR=claude_code` prueba la revisión con IA sin clave: 
 `claude -p` con la sesión de Claude Code de esa PC. Corre sin herramientas, sin MCP, sin
 configuración y en una carpeta vacía, y el documento viaja por la entrada estándar. En producción
 solo se acepta `IA_PROVEEDOR=api`.
+
+### Pagar con Yape (solo local)
+
+La factura de un proveedor registrado (su RUC es el del emisor que se leyó) no espera al gerente
+aunque la registre una asistente: él ya eligió a ese proveedor, así que no se aplican el límite, el
+titular, las señales del documento ni los datos corregidos.
+
+Con `YAPE_HABILITADO=true`, las asistentes pagan con Yape la deuda de un proveedor registrado con
+Yape, sin tocar el celular. El gerente solo registra su **billetera digital** en Mi cuenta → Pagos (su Yape con su clave, su
+Plin), junto a su tarjeta y su cuenta bancaria: todo viaja en sobres y se guarda cifrado
+(`billetera_pago`, `cuenta_pago`); la clave va en su propia columna y nunca se muestra. La API maneja la app de Yape del
+celular del gerente, conectado por ADB a esa misma PC (`app/yape`). Primero prepara el celular: si la
+pantalla está apagada la enciende, si está bloqueada desliza y escribe el PIN (el mismo de Yape: la
+clave del gerente) y cierra todas las apps desde Recientes. Luego abre Yape, cancela siempre la
+huella, escribe la clave tocando cada dígito del teclado desordenado, busca el celular del proveedor,
+escribe el importe de la cuota (con su mora aprobada) y yapea. La constancia se captura y se sube
+como el voucher de la cuota; luego el pago se registra **confirmado**, porque el yapeo lo hizo
+Deconsta mismo, y el gerente recibe un aviso. Si la revisión no acepta la captura, se registra igual
+y el pago lo dice.
+
+Yape no deja capturar sus pantallas con saldo, pero sí publica su árbol de accesibilidad: cada paso
+lee la pantalla con `uiautomator dump` y toca por texto, descripción o id, sin coordenadas fijas.
+
+Si un paso no aparece en 8 segundos y la pantalla no está cargando (una publicidad, un aviso nuevo),
+se consulta al **guía**: Claude, con el mismo proveedor que la revisión de documentos (la clave de la
+API o Claude Code). Recibe solo el objetivo y los elementos de la pantalla con los dígitos tapados, y
+responde tocar un elemento, atrás o esperar. Se consulta como mucho 3 veces por yapeo y nunca después
+de tocar «Yapear»; se descarta cualquier toque a un campo de texto o a algo que pague, envíe,
+confirme o acepte.
+
+Como mueve dinero:
+
+- Antes de tocar «Yapear» comprueba que el resultado de la búsqueda es el número del proveedor, que
+  el importe escrito es el de la cuota y que no pasa el límite diario de Yape.
+- Un yapeo a la vez. Una cuota ya yapeada, o cuyo envío quedó en duda (se tocó «Yapear» y no apareció
+  la constancia), no se vuelve a yapear desde Deconsta.
+- No yapea si la asistente tiene el registro de pagos en pausa: no podría registrar el pago.
+- La clave y el PIN del celular se escriben una sola vez: si no los aceptan, no se reintenta.
+- En producción no se puede habilitar.
+
+Los yapeos viven en la memoria de la API (un solo proceso). Para probar sin enviar dinero, el
+simulacro recorre todo y se detiene antes de «Yapear» (pide la clave sin mostrarla):
+
+```sh
+uv run python -m app.yape.infraestructura.adb 974772906 1.00
+```
+
+#### La billetera del gerente se verifica en Sip
+
+Con el celular de pagos, una billetera nueva (o con otro número) se guarda solo si es del gerente.
+Mientras el gerente ve «Verificando con el celular…», la API abre Sip en Tarjeta Oh
+(`app/yape/infraestructura/sip.py`) con su clave fija (`SIP_CLAVE`), busca el número en
+«Sipear» y lee lo que Sip muestra antes de pedir el monto: el nombre completo del titular y las
+billeteras a las que se le puede enviar («Yape», «Bcp», «Plin»), o «Número sin cuenta». Luego
+cierra Sip; nunca escribe un monto ni toca «Siguiente». Si el titular no coincide con los nombres y
+apellidos de Mis datos (sin tildes, aceptando nombres recortados), si el número no tiene esa
+billetera o si el celular no pudo verificar, no se guarda; al gerente no se le dice a nombre de
+quién está el número. Cambiar solo la clave no vuelve a verificar.
+
+```sh
+uv run python -m app.yape.infraestructura.sip 952298729   # titular y billeteras de un número
+```
+
+#### Transferencia a una cuenta del BCP
+
+Si el proveedor no tiene billetera (o el gerente no configuró la suya) y tiene una cuenta del BCP en
+soles, se le paga por **transferencia a terceros BCP** desde la cuenta del BCP del gerente. El
+gerente la registra en Medios de pago con su **clave de internet** (6 dígitos, cifrada en su propia
+columna de `cuenta_pago`; si la cuenta deja de ser del BCP, se borra). Se paga con lo primero que el
+gerente configuró: la billetera del proveedor antes que su cuenta.
+
+La API abre el BCP (`app/yape/infraestructura/bcp.py`), quita el aviso de las opciones de
+desarrollador («Omitir»), la huella y la calificación de Google Play, entra con la clave una sola
+vez, va a «Transferir dinero» → «A terceros BCP», escribe la cuenta y el monto en céntimos (como en
+un cajero). «Realizar transferencia» envía sin otra confirmación, así que antes comprueba que:
+
+- el titular que muestra el BCP es el proveedor (razón social, nombre comercial o contacto; sin
+  tildes ni formas societarias, y aceptando nombres recortados): si no, no transfiere y dice a
+  nombre de quién está;
+- la cuenta que muestra, si la muestra, es la del proveedor, y no es la misma del gerente;
+- el monto escrito es el de la cuota y no hay aviso de saldo insuficiente ni de un monto excedido.
+
+Si el BCP pide el Token, se detiene sin enviar. La constancia es la que descarga el BCP (JPG con el
+número de operación, que se trae de Descargas y se borra del celular); si no se puede, una captura.
+El simulacro se detiene antes de «Realizar transferencia»; con `--volcado` guarda cada pantalla
+distinta (la clave tapada) para estudiar los árboles reales:
+
+```sh
+uv run python -m app.yape.infraestructura.bcp 19312345678055 1.00 "Útiles La Pizarra S.A.C." --volcado /tmp/bcp
+```
 
 ## Comandos
 

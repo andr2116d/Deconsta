@@ -159,7 +159,15 @@ onMounted(() => {
 
             <div v-if="estado === 'listo' && documento" class="mt-6 border-t border-borde pt-6">
               <BaseAviso
-                v-if="documento.riesgo === 'medio' && rol === 'asistente'"
+                v-if="documento.proveedor && rol === 'asistente'"
+                tono="exito"
+                class="mb-5"
+                :titulo="`Es de ${documento.proveedor.nombre}, un proveedor registrado`"
+              >
+                No espera a tu gerente: al registrarla podrás pagarla enseguida.
+              </BaseAviso>
+              <BaseAviso
+                v-else-if="documento.riesgo === 'medio' && rol === 'asistente'"
                 tono="aviso"
                 class="mb-5"
                 titulo="Esperará la autorización de tu gerente"
