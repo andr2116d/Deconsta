@@ -209,7 +209,11 @@ def evaluar_registro(
     limite: Decimal | None,
     identidades: list[Identidad],
     corregidos: tuple[str, ...],
+    proveedor_registrado: bool = False,
 ) -> Resultado:
+    """Lo que registra una asistente espera al gerente si supera su límite, si el titular no es
+    él ni uno autorizado, si el documento es dudoso o si se corrigió el importe o el código. La
+    factura de un proveedor que el gerente registró no espera nada: ya lo eligió él."""
     leidos = analisis.datos if analisis else None
     # El mayor entre lo registrado y lo leído: bajar el importe a mano no evita el límite.
     importe_leido = (leidos.importe if leidos else None) or Decimal("0")
@@ -229,6 +233,8 @@ def evaluar_registro(
                 s.detalle for s in analisis.senales if s.riesgo.nivel >= Riesgo.MEDIO.nivel
             )
         return Resultado((), tuple(avisos))
+    if proveedor_registrado:
+        return Resultado((), ())
     motivos = [
         MotivoEspera.IMPORTE_SOBRE_LIMITE
         if m.codigo is MotivoAutorizacion.IMPORTE_SOBRE_LIMITE
