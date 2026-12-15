@@ -357,21 +357,17 @@ class BarraCategoria(Flowable):
             lienzo.roundRect(0, 0, max(pagado, 3), 8, 3, stroke=0, fill=1)
 
 
-def _categorias(reporte: ReporteMes) -> Table:
-    grupos: dict[str, list[CuotaReporte]] = {}
-    for c in reporte.cuotas:
-        grupos.setdefault(c.categoria or "Sin categoría", []).append(c)
-    orden = sorted(grupos.items(), key=lambda g: _suma(g[1]), reverse=True)
-    mayor = max((_suma(lista) for _, lista in orden), default=Decimal("0"))
-    ancho_barra = ANCHO_UTIL - 120 - 90 - 80
+def _desglose(columna: str, grupos: list[tuple[str, Decimal, Decimal]]) -> Table:
+    """Una fila por grupo (nombre, total y pagado), ya en orden, con su barra de avance."""
+    mayor = max((total for _, total, _ in grupos), default=Decimal("0"))
+    ancho_nombre = 150
+    ancho_barra = ANCHO_UTIL - ancho_nombre - 60 - 80
     derecha = _estilo("importe", fontName=FUERTE, alignment=TA_RIGHT)
-    filas: list[list[Any]] = [_cabecera("Categoría", "Avance", "Pagado", "Total", derecha=(2, 3))]
-    for nombre, lista in orden:
-        total = _suma(lista)
-        pagado = _suma([c for c in lista if c.estado.pagada])
+    filas: list[list[Any]] = [_cabecera(columna, "Avance", "Pagado", "Total", derecha=(2, 3))]
+    for nombre, total, pagado in grupos:
         filas.append(
             [
-                Paragraph(_escapar(nombre), _estilo("categoria", fontName=SEMI)),
+                Paragraph(_escapar(nombre), _estilo("grupo", fontName=SEMI)),
                 BarraCategoria(total, pagado, mayor, ancho_barra - 8),
                 Paragraph(
                     f"{_porcentaje(pagado, total)}%",
@@ -380,7 +376,31 @@ def _categorias(reporte: ReporteMes) -> Table:
                 Paragraph(soles(total), derecha),
             ]
         )
-    return _tabla(filas, [120, ancho_barra, 90, 80])
+    return _tabla(filas, [ancho_nombre, ancho_barra, 60, 80])
+
+
+def _categorias(reporte: ReporteMes) -> Table:
+    grupos: dict[str, list[CuotaReporte]] = {}
+    for c in reporte.cuotas:
+        grupos.setdefault(c.categoria or "Sin categoría", []).append(c)
+    orden = sorted(grupos.items(), key=lambda g: _suma(g[1]), reverse=True)
+    return _desglose(
+        "Categoría",
+        [
+            (nombre, _suma(lista), _suma([c for c in lista if c.estado.pagada]))
+            for nombre, lista in orden
+        ],
+    )
+
+
+def _entidades(reporte: ReporteMes) -> Table:
+    return _desglose(
+        "Entidad",
+        [
+            (e.entidad.nombre if e.entidad else "Otras entidades", e.total, e.pagado)
+            for e in reporte.entidades
+        ],
+    )
 
 
 def _frase(reporte: ReporteMes) -> Paragraph:
@@ -553,7 +573,14 @@ def pdf_del_reporte(reporte: ReporteMes, generado: datetime, zona: ZoneInfo) -> 
             _encabezado_seccion("Qué se pagó", _suma(pagadas), VERDE),
             _pagadas(reporte),
         ]
-    # El desglose solo dice algo cuando hay más de una categoría.
+    # Cada desglose solo dice algo cuando hay más de un grupo, o una entidad conocida.
+    entidades = reporte.entidades
+    if len(entidades) > 1 or (entidades and entidades[0].entidad):
+        historia += [
+            Spacer(1, 18),
+            _encabezado_seccion("A quién se paga", reporte.resumen.total),
+            _entidades(reporte),
+        ]
     if len({c.categoria for c in reporte.cuotas}) > 1:
         historia += [
             Spacer(1, 18),
