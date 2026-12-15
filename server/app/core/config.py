@@ -81,6 +81,11 @@ class Settings(BaseSettings):
     # La clave de Sip (Tarjeta Oh) del celular de pagos: con Sip se verifica que la billetera que
     # registra el gerente esté a su nombre, sin mover dinero.
     sip_clave: SecretStr | None = None
+    # En producción el celular no está en esta máquina: lo maneja el servicio de pagos de la Mac,
+    # al que se llega por Tailscale (http://<ip de la Mac>:8765) con este token. Sin URL, Pagar
+    # con Yape usa ADB en esta misma PC (solo en desarrollo).
+    servicio_pagos_url: str | None = None
+    servicio_pagos_token: SecretStr | None = None
 
     # Sin «Mantener la sesión iniciada»: plazo fijo desde el ingreso.
     sesion_duracion_minutos: int = Field(default=480, ge=5, le=1440)
@@ -134,6 +139,8 @@ class Settings(BaseSettings):
         "correo_smtp_usuario",
         "yape_serial",
         "sip_clave",
+        "servicio_pagos_url",
+        "servicio_pagos_token",
         mode="before",
     )
     @classmethod
@@ -177,8 +184,11 @@ class Settings(BaseSettings):
             raise ValueError("En producción la cookie de sesión debe ser segura (HTTPS)")
         if self.entorno == "produccion" and self.ia_proveedor != "api":
             raise ValueError("En producción la revisión con IA solo usa la API de Anthropic")
-        if self.entorno == "produccion" and self.yape_habilitado:
-            raise ValueError("Pagar con Yape solo se habilita en la PC del gerente")
+        if self.yape_habilitado and self.servicio_pagos_url and not self.servicio_pagos_token:
+            raise ValueError("SERVICIO_PAGOS_URL necesita SERVICIO_PAGOS_TOKEN")
+        if self.entorno == "produccion" and self.yape_habilitado and not self.servicio_pagos_url:
+            # ADB nunca corre en el servidor: en producción el celular lo maneja la Mac.
+            raise ValueError("En producción Pagar con Yape necesita SERVICIO_PAGOS_URL")
         return self
 
     @property

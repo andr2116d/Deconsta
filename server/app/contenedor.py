@@ -152,13 +152,50 @@ from app.reportes.aplicacion.reportes import ConsultarReporteMes, ConsultarSerie
 from app.reportes.infraestructura.pdf import nombre_archivo, pdf_del_reporte
 from app.reportes.infraestructura.persistencia import UnidadReportesSql
 from app.yape.aplicacion.yapeos import Yapeos
+from app.yape.dominio import puertos as pagos_celular
 from app.yape.infraestructura.adb import CelularAdb
 from app.yape.infraestructura.bbva import CelularBbva
 from app.yape.infraestructura.bcp import CelularBcp
 from app.yape.infraestructura.destinos import BuscadorDestinosSql
 from app.yape.infraestructura.guia import guia_de
 from app.yape.infraestructura.persistencia import BilleterasSql, CuentasBancoSql, NombresSql
+from app.yape.infraestructura.remoto import CelularRemoto
 from app.yape.infraestructura.sip import CelularSip
+
+
+@dataclass(frozen=True)
+class CelularesPago:
+    """Con qué se paga desde Deconsta. Apagado (sin YAPE_HABILITADO), nada."""
+
+    yape: pagos_celular.CelularYape | None = None
+    plin: pagos_celular.CelularPlin | None = None
+    bcp: pagos_celular.CelularBcp | None = None
+    sip: pagos_celular.VerificadorBilleteras | None = None
+
+
+def celulares_de_pago(config: Settings) -> CelularesPago:
+    """En producción, el servicio de pagos de la Mac por Tailscale; en desarrollo, si no hay
+    SERVICIO_PAGOS_URL, el celular conectado por ADB a esta misma PC."""
+    if not config.yape_habilitado:
+        return CelularesPago()
+    if config.servicio_pagos_url:
+        assert config.servicio_pagos_token is not None
+        remoto = CelularRemoto(
+            config.servicio_pagos_url, config.servicio_pagos_token.get_secret_value()
+        )
+        return CelularesPago(remoto, remoto, remoto, remoto)
+    guia = guia_de(config)
+    return CelularesPago(
+        CelularAdb(adb=config.yape_adb, serial=config.yape_serial, guia=guia),
+        CelularBbva(adb=config.yape_adb, serial=config.yape_serial, guia=guia),
+        CelularBcp(adb=config.yape_adb, serial=config.yape_serial, guia=guia),
+        CelularSip(
+            clave=config.sip_clave.get_secret_value() if config.sip_clave else None,
+            adb=config.yape_adb,
+            serial=config.yape_serial,
+            guia=guia,
+        ),
+    )
 
 
 def ahora_utc() -> datetime:
@@ -411,35 +448,19 @@ class Contenedor:
             huellero=componentes.cifrador,
             cola=cola_comprobantes,
         )
+        celulares = celulares_de_pago(config)
         yapeos = Yapeos(
-            CelularAdb(adb=config.yape_adb, serial=config.yape_serial, guia=guia_de(config))
-            if config.yape_habilitado
-            else None,
+            celulares.yape,
             BuscadorDestinosSql(pagos[0], unidad_proveedores, cifrador),
             BilleterasSql(motor, cifrador),
             subir_comprobante,
             ConsultarComprobante(*pagos),
             RegistrarPago(*pagos),
             reloj,
-            celular_plin=CelularBbva(
-                adb=config.yape_adb, serial=config.yape_serial, guia=guia_de(config)
-            )
-            if config.yape_habilitado
-            else None,
-            celular_bcp=CelularBcp(
-                adb=config.yape_adb, serial=config.yape_serial, guia=guia_de(config)
-            )
-            if config.yape_habilitado
-            else None,
+            celular_plin=celulares.plin,
+            celular_bcp=celulares.bcp,
             cuentas=CuentasBancoSql(motor, cifrador),
-            verificador=CelularSip(
-                clave=config.sip_clave.get_secret_value() if config.sip_clave else None,
-                adb=config.yape_adb,
-                serial=config.yape_serial,
-                guia=guia_de(config),
-            )
-            if config.yape_habilitado
-            else None,
+            verificador=celulares.sip,
             nombres=NombresSql(unidad),
         )
 
