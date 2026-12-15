@@ -77,13 +77,16 @@ locals {
     clave_archivos = random_bytes.clave_archivos.base64
     vapid = replace(replace(replace(trimspace(tls_private_key.vapid.private_key_pem_pkcs8),
     "-----BEGIN PRIVATE KEY-----", ""), "-----END PRIVATE KEY-----", ""), "\n", "")
-    region             = var.region
-    bucket             = aws_s3_bucket.archivos.id
-    s3_access_key      = aws_iam_access_key.aplicacion.id
-    s3_secret_key      = aws_iam_access_key.aplicacion.secret
-    anthropic_api_key  = var.anthropic_api_key
-    ocr_concurrencia   = var.ocr_concurrencia
-    pagos_concurrencia = var.pagos_concurrencia
+    region            = var.region
+    bucket            = aws_s3_bucket.archivos.id
+    s3_access_key     = aws_iam_access_key.aplicacion.id
+    s3_secret_key     = aws_iam_access_key.aplicacion.secret
+    anthropic_api_key = var.anthropic_api_key
+    # Pagar desde Deconsta: la API llama por Tailscale al servicio de pagos de la Mac.
+    servicio_pagos_url   = var.servicio_pagos_url
+    servicio_pagos_token = var.servicio_pagos_token
+    ocr_concurrencia     = var.ocr_concurrencia
+    pagos_concurrencia   = var.pagos_concurrencia
     # Los núcleos de la instancia repartidos entre los procesos de los dos workers.
     ocr_hilos = max(1, floor(
       data.aws_ec2_instance_type.web.default_vcpus / (var.ocr_concurrencia + var.pagos_concurrencia)
