@@ -1,6 +1,6 @@
 """El celular de pagos visto desde la API: lo maneja el servicio de pagos de la Mac (`servicio.py`),
 al que se llega por Tailscale con un token. Cumple los mismos puertos que el celular local
-(Yape, Plin, BCP y la verificación en Sip), así que los casos de uso no cambian.
+(Yape, Plin, BCP, la verificación en Sip y la de la tarjeta), así que los casos de uso no cambian.
 
 Cada operación lleva un id que pone la API: si un corte de red obliga a repetir el pedido, el
 servicio devuelve la misma operación y el pago no se hace dos veces. Luego se consulta cada
@@ -18,9 +18,14 @@ from decimal import Decimal
 from typing import Any
 from uuid import uuid4
 
+from app.proveedores.dominio.modelos import TarjetaVerificada
 from app.yape.dominio.errores import FalloCelular
 from app.yape.dominio.modelos import Constancia, Paso, TitularBilletera
-from app.yape.infraestructura.servicio import constancia_de_dict, titular_de_dict
+from app.yape.infraestructura.servicio import (
+    constancia_de_dict,
+    tarjeta_de_dict,
+    titular_de_dict,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -127,6 +132,24 @@ class CelularRemoto:
 
     def titular_de(self, numero: str, pin: str) -> TitularBilletera:
         return titular_de_dict(self._correr("titular", {"numero": numero, "pin": pin}, None))
+
+    def verificar_tarjeta(
+        self, numero: str, vence_mes: int, vence_anio: int, cvv: str, clave: str, pin: str
+    ) -> TarjetaVerificada | None:
+        datos = {
+            "numero": numero,
+            "vence_mes": vence_mes,
+            "vence_anio": vence_anio,
+            "cvv": cvv,
+            "clave": clave,
+            "pin": pin,
+        }
+        return tarjeta_de_dict(self._correr("tarjeta", datos, None))
+
+    def verificar_cuenta(self, numero: str, cci: str | None, clave: str, pin: str) -> str | None:
+        datos = {"numero": numero, "cci": cci, "clave": clave, "pin": pin}
+        titular = self._correr("cuenta", datos, None).get("titular")
+        return str(titular) if titular else None
 
     # La operación
 

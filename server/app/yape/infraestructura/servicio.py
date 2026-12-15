@@ -2,9 +2,11 @@
 maneja.
 
 La API de Deconsta (en AWS) no toca ADB: le encarga cada operación a este servicio por Tailscale,
-con un token. Una operación es un pago (yapear, plinear, transferir) o la verificación de una
-billetera en Sip (titular). Tarda lo que tarda la app del banco, así que corre en un hilo y la API
-consulta por dónde va hasta que termina.
+con un token. Una operación es un pago (yapear, plinear, transferir), la verificación de una
+billetera en Sip (titular) o la de la tarjeta o la cuenta del gerente en su banca por internet
+(tarjeta, cuenta).
+Tarda lo que tarda la app del banco, así que corre en un hilo y la API consulta por dónde va hasta
+que termina.
 
 - `GET /salud`: si el celular está conectado.
 - `POST /operaciones` (`{id, tipo, datos}`): la empieza y responde 202. El `id` lo pone la API: si
@@ -12,8 +14,9 @@ consulta por dónde va hasta que termina.
   409 OCUPADO si el celular está en otra operación: hay uno solo.
 - `GET /operaciones/{id}`: `paso`, `estado` (en_curso, listo, fallido), `resultado` y `error`.
 
-Las claves del gerente llegan en cada operación por el túnel cifrado de Tailscale y no se guardan:
-ni en disco ni en las operaciones que se recuerdan. La clave de Sip es la de este celular y vive en
+Las claves del gerente y los datos de su tarjeta llegan en cada operación por el túnel cifrado de
+Tailscale y no se guardan: ni en disco ni en las operaciones que se recuerdan (de la tarjeta solo se
+devuelve si es suya y su cuenta asociada). La clave de Sip es la de este celular y vive en
 la configuración de la Mac (SIP_CLAVE).
 
     uv run uvicorn app.yape.infraestructura.servicio:crear_desde_configuracion --factory \\
@@ -33,13 +36,14 @@ from typing import Any
 from fastapi import FastAPI, Header, HTTPException, Response, status
 from pydantic import BaseModel, Field
 
+from app.proveedores.dominio.modelos import TarjetaVerificada
 from app.yape.dominio.errores import FalloCelular
 from app.yape.dominio.modelos import Constancia, Paso, TitularBilletera
 from app.yape.dominio.puertos import CelularBcp, CelularPlin, CelularYape, VerificadorBilleteras
 
 logger = logging.getLogger(__name__)
 
-TIPOS = ("yapear", "plinear", "transferir", "titular")
+TIPOS = ("yapear", "plinear", "transferir", "titular", "tarjeta", "cuenta")
 # Las operaciones terminadas que se recuerdan, para que la API las lea aunque tarde.
 RECORDADAS = 100
 # Pasos desde los que, si algo falla sin respuesta del banco, el dinero pudo salir.
@@ -73,6 +77,32 @@ def titular_a_dict(titular: TitularBilletera) -> dict[str, Any]:
 
 def titular_de_dict(datos: dict[str, Any]) -> TitularBilletera:
     return TitularBilletera(datos.get("nombre"), tuple(datos.get("destinos") or ()))
+
+
+def tarjeta_a_dict(tarjeta: TarjetaVerificada | None) -> dict[str, Any]:
+    if tarjeta is None:
+        return {"suya": False}
+    return {
+        "suya": True,
+        "cuenta_ultimos": tarjeta.cuenta_ultimos,
+        "cuenta_nombre": tarjeta.cuenta_nombre,
+        "titular": tarjeta.titular,
+    }
+
+
+def tarjeta_de_dict(datos: dict[str, Any]) -> TarjetaVerificada | None:
+    if not datos.get("suya"):
+        return None
+    return TarjetaVerificada(
+        datos.get("cuenta_ultimos"), datos.get("cuenta_nombre"), datos.get("titular")
+    )
+
+
+def _entero(datos: dict[str, Any], campo: str) -> int:
+    valor = datos.get(campo)
+    if not isinstance(valor, int) or isinstance(valor, bool):
+        raise ValueError(campo)
+    return valor
 
 
 @dataclass
@@ -160,6 +190,20 @@ def tarea_de(
     if tipo == "titular":
         numero, pin = _texto(datos, "numero"), _texto(datos, "pin")
         return lambda _avance: titular_a_dict(celulares.sip.titular_de(numero, pin))
+    if tipo == "tarjeta":
+        numero, cvv, clave, pin = (_texto(datos, c) for c in ("numero", "cvv", "clave", "pin"))
+        mes, anio = _entero(datos, "vence_mes"), _entero(datos, "vence_anio")
+        return lambda _avance: tarjeta_a_dict(
+            celulares.bcp.verificar_tarjeta(numero, mes, anio, cvv, clave, pin)
+        )
+    if tipo == "cuenta":
+        numero, clave, pin = (_texto(datos, c) for c in ("numero", "clave", "pin"))
+        cci = datos.get("cci")
+        if cci is not None and not isinstance(cci, str):
+            raise ValueError("cci")
+        return lambda _avance: {
+            "titular": celulares.bcp.verificar_cuenta(numero, cci, clave, pin),
+        }
     raise ValueError("tipo")
 
 
@@ -285,7 +329,10 @@ def crear_desde_configuracion() -> FastAPI:
     celulares = Celulares(
         yape=yape,
         plin=CelularBbva(**comunes),
-        bcp=CelularBcp(**comunes),
+        bcp=CelularBcp(
+            pin_respaldo=settings.sip_clave.get_secret_value() if settings.sip_clave else None,
+            **comunes,
+        ),
         sip=CelularSip(
             clave=settings.sip_clave.get_secret_value() if settings.sip_clave else None,
             **comunes,
