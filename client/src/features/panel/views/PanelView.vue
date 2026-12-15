@@ -45,21 +45,13 @@ const encabezado = computed(() => {
     const falta = Number(m.por_pagar) + Number(m.atrasado)
     const vencido = Number(m.vencido) + Number(m.atrasado)
     const hoy = agrupar(p.resumen.cuotas, p.hoy).find((g) => g.urgencia === 'hoy')?.total ?? 0
-    const decisiones = p.resumen.pendientes.length
     const partes = [
       vencido ? `${formatearSoles(vencido)} ya venció` : '',
       hoy ? `${formatearSoles(hoy)} vence hoy` : '',
     ].filter(Boolean)
-    const espera =
-      decisiones === 0
-        ? 'Nada espera tu decisión.'
-        : `${decisiones} ${decisiones === 1 ? 'cosa espera' : 'cosas esperan'} tu decisión.`
     return {
       titulo: falta ? `Falta pagar ${formatearSoles(falta)}.` : 'Todo lo del mes está pagado.',
-      detalle: [partes.length ? `${partes.join(' y ')}.` : '', espera]
-        .filter(Boolean)
-        .join(' ')
-        .replace(/^./, (l) => l.toUpperCase()),
+      detalle: partes.length ? `${partes.join(' y ')}.`.replace(/^./, (l) => l.toUpperCase()) : '',
     }
   }
   if (p.jornada) {
@@ -169,7 +161,6 @@ watch(
       :resumen="panel.resumen"
       :hoy="panel.hoy"
       :categoria-de="categoriaDe"
-      @cambio="cargar"
     />
     <JornadaAsistente
       v-else-if="panel.jornada"

@@ -45,19 +45,6 @@ export function agrupar(cuotas: readonly CuotaPanel[], hoy: string): GrupoCuotas
     .filter((g) => g.cuotas.length > 0)
 }
 
-/** «Venció el 11», «vence hoy», «vence el 22», «venció en noviembre». */
-export function cuandoCorto(vence: string, hoy: string): string {
-  const dias = diasEntre(hoy, vence)
-  if (dias === 0) return 'vence hoy'
-  if (dias === -1) return 'venció ayer'
-  if (dias === 1) return 'vence mañana'
-  if (mesDe(vence) !== mesDe(hoy)) {
-    const mes = nombreMes(mesDe(vence)).split(' ')[0]?.toLowerCase()
-    return dias < 0 ? `venció en ${mes}, hace ${-dias} días` : `vence en ${mes}`
-  }
-  return dias < 0 ? `venció hace ${-dias} días` : `vence el ${Number(vence.slice(8))}`
-}
-
 /**
  * Lo que la asistente tiene que pagar hoy, en este orden: lo que el gerente le devolvió, lo que le
  * pidió pagar, lo vencido y lo que vence hoy. El resto del mes queda para después.
@@ -79,13 +66,3 @@ export function paraHoy(cuotas: readonly CuotaPanel[], hoy: string, yo: string |
     despues: conPrioridad.filter((x) => x.p === null).map((x) => x.c),
   }
 }
-
-const diaMesCorto = new Intl.DateTimeFormat('es-PE', {
-  day: 'numeric',
-  month: 'short',
-  timeZone: 'UTC',
-})
-
-/** «22 dic». */
-export const fechaCorta = (dia: string) =>
-  diaMesCorto.format(new Date(`${dia}T00:00:00Z`)).replace('.', '')
