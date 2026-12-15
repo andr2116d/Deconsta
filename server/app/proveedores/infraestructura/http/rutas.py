@@ -5,7 +5,8 @@ sale sellada para la clave efímera del navegador (encabezado X-Clave-Sobre).
 
 Proveedores: listar (`archivados=true` incluye los archivados), consultar, registrar, editar,
 archivar y reactivar. Tarjeta (`/cuenta/tarjeta`): consultar (sin número completo ni código),
-registrar o reemplazar, revelar el número con la contraseña y quitar.
+registrar o reemplazar, revelar el número con la contraseña y quitar. Cuenta bancaria del gerente
+(`/cuenta/cuenta-bancaria`): consultar, registrar o reemplazar y quitar.
 
 Errores propios: 404 PROVEEDOR_NO_ENCONTRADO y TARJETA_NO_REGISTRADA; 409 PROVEEDOR_DUPLICADO y
 LIMITE_PROVEEDORES; 422 DATOS_INVALIDOS y CONTRASENA_INCORRECTA; 400 SOBRE_INVALIDO y
@@ -20,13 +21,14 @@ from fastapi import APIRouter, Response, status
 from app.acceso.infraestructura.http.dependencias import ContenedorDep, GerenteDep
 from app.acceso.infraestructura.http.rutas import ERRORES
 from app.core.sobre_http import ClaveSobreDep, SobreEntrada, SobreSalida
-from app.proveedores.infraestructura.http.esquemas import detalle, resumen, tarjeta
+from app.proveedores.infraestructura.http.esquemas import cuenta_pago, detalle, resumen, tarjeta
 
 router = APIRouter(tags=["proveedores"])
 
 PROVEEDOR = "proveedor"
 TARJETA = "tarjeta"
 REVELACION = "tarjeta-revelacion"
+CUENTA_BANCARIA = "cuenta-bancaria"
 
 
 def _sellar(
@@ -126,4 +128,31 @@ def revelar_tarjeta(
 )
 def eliminar_tarjeta(sesion: GerenteDep, contenedor: ContenedorDep) -> Response:
     contenedor.eliminar_tarjeta.ejecutar(sesion)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/cuenta/cuenta-bancaria", responses=ERRORES)
+def consultar_cuenta_bancaria(
+    sesion: GerenteDep, contenedor: ContenedorDep, clave: ClaveSobreDep
+) -> SobreSalida:
+    guardada = contenedor.consultar_cuenta_pago.ejecutar(sesion)
+    return _sellar(contenedor, cuenta_pago(guardada), clave, CUENTA_BANCARIA, sesion.usuario.id)
+
+
+@router.post("/cuenta/cuenta-bancaria", responses=ERRORES)
+def registrar_cuenta_bancaria(
+    entrada: SobreEntrada, sesion: GerenteDep, contenedor: ContenedorDep, clave: ClaveSobreDep
+) -> SobreSalida:
+    datos = _abrir(contenedor, entrada, CUENTA_BANCARIA, sesion.usuario.id)
+    guardada = contenedor.registrar_cuenta_pago.ejecutar(sesion, datos)
+    return _sellar(contenedor, cuenta_pago(guardada), clave, CUENTA_BANCARIA, sesion.usuario.id)
+
+
+@router.post(
+    "/cuenta/cuenta-bancaria/eliminacion",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=ERRORES,
+)
+def eliminar_cuenta_bancaria(sesion: GerenteDep, contenedor: ContenedorDep) -> Response:
+    contenedor.eliminar_cuenta_pago.ejecutar(sesion)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
