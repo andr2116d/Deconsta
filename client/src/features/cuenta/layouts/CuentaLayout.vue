@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
-import { RouterView, useRouter } from 'vue-router'
+import { computed, onMounted } from 'vue'
+import { RouterView, useRoute, useRouter } from 'vue-router'
 
 import { useSesionStore } from '@/features/acceso/stores/sesion'
 import { ErrorApi } from '@/shared/api/http'
@@ -15,7 +15,12 @@ import { useCuentaStore } from '../stores/cuenta'
 // Marco de «Mi cuenta»: el encabezado, las pestañas y la tarjeta lateral se quedan; solo cambia
 // el contenido de la pestaña.
 const router = useRouter()
+const ruta = useRoute()
 const sesion = useSesionStore()
+// Las pestañas con varios bloques lado a lado usan todo el ancho; las de un formulario, una columna
+// legible.
+const ANCHAS = new Set(['pagos-cuenta'])
+const ancha = computed(() => ANCHAS.has(String(ruta.name)))
 const cuenta = useCuentaStore()
 
 async function cargar() {
@@ -50,7 +55,8 @@ onMounted(cargar)
     <PestanasSeccion grupo="cuenta" :rol="sesion.usuario.rol" etiqueta="Secciones de Mi cuenta" />
 
     <div
-      class="grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-8 xl:grid-cols-[290px_minmax(0,760px)] xl:gap-10"
+      class="grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-8 xl:gap-10"
+      :class="ancha ? 'xl:grid-cols-[260px_minmax(0,1fr)]' : 'xl:grid-cols-[290px_minmax(0,760px)]'"
     >
       <PaseCuenta :cuenta="cuenta.cuenta" />
 
