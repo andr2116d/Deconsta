@@ -53,6 +53,10 @@ class CuotaPanelSalida(BaseModel):
     pedido: PedidoPanelSalida | None
     # El motivo con que el gerente devolvió su último pago; nulo si no se devolvió.
     devuelta: str | None
+    # Cuándo se registró la deuda.
+    registrada_en: datetime | None
+    # Quién la cobra: el proveedor registrado o el emisor del documento; nulo si no se sabe.
+    entidad: str | None
 
     @classmethod
     def desde(cls, c: CuotaProxima, nombres: dict[UUID, str]) -> "CuotaPanelSalida":
@@ -74,6 +78,8 @@ class CuotaPanelSalida(BaseModel):
             if c.pedido_id and c.pedido_a
             else None,
             devuelta=c.devuelta,
+            registrada_en=c.registrada_en,
+            entidad=c.entidad,
         )
 
 
