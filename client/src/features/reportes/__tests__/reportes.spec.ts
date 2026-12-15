@@ -148,17 +148,15 @@ describe('ReportesView', () => {
       'Noviembre de 2026: S/ 300.00 en 2 cuotas, S/ 200.00 pagado y S/ 100.00 por pagar, ' +
         'de los que S/ 100.00 están vencidos.',
     )
-    expect(vista.text()).toContain('Total del año')
-    expect(vista.text().replace(/\s/g, ' ')).toContain('S/ 532.40')
+    // Solo el gráfico y la tabla de los meses: sin el estado del año ni sus cifras.
+    expect(vista.text()).not.toContain('Estado del año')
+    expect(vista.text()).not.toContain('Total del año')
 
     await barras[11]?.trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.fullPath).toBe('/reportes?mes=2026-12')
     expect(vista.get('#titulo-grafico').text()).toBe('A quién se paga en diciembre de 2026')
     const texto = () => vista.text().replace(/\s/g, ' ')
-    // Las cifras y el estado pasan a ser las del mes.
-    expect(texto()).toContain('Total a pagar')
-    expect(texto()).toContain('Estado: Diciembre de 2026')
     const entidades = () => vista.findAll('ol[aria-label="Entidades"] button')
     expect(entidades().map((e) => e.text().split('S/')[0]?.trim())).toEqual([
       'Hidrandina Proveedor',
@@ -175,7 +173,6 @@ describe('ReportesView', () => {
     expect(vista.findAll('tbody tr').map((f) => f.text())).toEqual([
       expect.stringContaining('Luz de la casa'),
     ])
-    expect(texto()).toContain('100% del total, 1 de 1 cuotas')
     await entidades()[0]?.trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.query).toEqual({ mes: '2026-12' })
@@ -185,7 +182,7 @@ describe('ReportesView', () => {
     await flushPromises()
     expect(router.currentRoute.value.fullPath).toBe('/reportes')
     expect(document.activeElement?.getAttribute('data-mes')).toBe('2026-12')
-    expect(texto()).toContain('Total del año')
+    expect(texto()).toContain('Total a pagar por mes')
   })
 
   it('abre el mes de la dirección y pasa al mes anterior', async () => {
