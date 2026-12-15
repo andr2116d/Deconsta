@@ -57,6 +57,9 @@ class CuotaProxima:
     nota: str | None = None
     # El gerente devolvió su último pago con este motivo: hay que volver a pagarla.
     devuelta: str | None = None
+    # Cuándo se registró la deuda y quién la cobra (nulo: el documento no lo dice).
+    registrada_en: datetime | None = None
+    entidad: str | None = None
 
 
 @dataclass(frozen=True)

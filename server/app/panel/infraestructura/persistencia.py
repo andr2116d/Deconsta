@@ -1,4 +1,5 @@
-"""Consultas de Postgres para el panel. Solo lee y no toca columnas cifradas."""
+"""Consultas de Postgres para el panel. Solo lee. De lo cifrado, descifra solo el análisis del
+documento de cada cuota por pagar, para decir quién la cobra."""
 
 from datetime import date
 from decimal import Decimal
@@ -11,6 +12,8 @@ from sqlalchemy import Connection, Engine, Row, text
 from app.acceso.infraestructura.cifrado import CifradorDatos
 from app.deudas.dominio.modelos import LugarPago
 from app.deudas.infraestructura.persistencia import PAGO_VIGENTE
+from app.documentos.dominio.entidad import Entidad
+from app.documentos.infraestructura.entidades import entidades_de
 from app.documentos.infraestructura.persistencia import RepositorioCuentasSql
 from app.panel.dominio.modelos import CifrasMes, CuotaProxima, Pendiente, TipoPendiente
 
@@ -25,19 +28,22 @@ POR_PAGAR = f"d.gerente_id = :gerente_id AND d.estado = 'registrada' AND {SIN_PA
 COLUMNAS_CUOTA = """
     c.deuda_id, d.concepto, d.categoria_id, c.numero AS cuota,
     (SELECT count(*) FROM cuota_deuda t WHERE t.deuda_id = d.id) AS cuotas,
-    c.importe, c.vence_el, d.lugares_pago,
+    c.importe, c.vence_el, d.lugares_pago, d.creado_en AS registrada_en,
+    d.documento_id, doc.analisis_cifrado,
     pp.id AS pedido_id, pp.asistente_id AS pedido_a, pp.nota,
     (SELECT pago.motivo_decision FROM pago WHERE pago.deuda_id = c.deuda_id
         AND pago.cuota = c.numero AND pago.estado = 'devuelto'
         ORDER BY pago.decidido_en DESC NULLS LAST LIMIT 1) AS devuelta
 """
 PEDIDO = """
+    JOIN documento_deuda doc ON doc.id = d.documento_id
     LEFT JOIN pedido_pago pp ON pp.deuda_id = c.deuda_id AND pp.cuota = c.numero
         AND pp.retirado_en IS NULL
 """
 
 
-def _cuota(fila: Row[Any]) -> CuotaProxima:
+def _cuota(fila: Row[Any], entidades: dict[UUID, Entidad]) -> CuotaProxima:
+    entidad = entidades.get(fila.deuda_id)
     return CuotaProxima(
         deuda_id=fila.deuda_id,
         concepto=fila.concepto,
@@ -51,12 +57,15 @@ def _cuota(fila: Row[Any]) -> CuotaProxima:
         pedido_a=fila.pedido_a,
         nota=fila.nota,
         devuelta=fila.devuelta,
+        registrada_en=fila.registrada_en,
+        entidad=entidad.nombre if entidad else None,
     )
 
 
 class RepositorioPanelSql:
-    def __init__(self, conexion: Connection) -> None:
+    def __init__(self, conexion: Connection, cifrador: CifradorDatos) -> None:
         self._conexion = conexion
+        self._cifrador = cifrador
 
     def por_pagar(self, gerente_id: UUID, hoy: date, hasta: date) -> tuple[Decimal, int, int]:
         fila = self._conexion.execute(
@@ -127,7 +136,8 @@ class RepositorioPanelSql:
             ),
             {"gerente_id": gerente_id, "limite": limite, "hasta": hasta},
         ).all()
-        return [_cuota(f) for f in filas]
+        entidades = entidades_de(self._conexion, self._cifrador, gerente_id, filas)
+        return [_cuota(f, entidades) for f in filas]
 
     def cifras_mes(self, gerente_id: UUID, desde: date, hasta: date, hoy: date) -> CifrasMes:
         estado = (
@@ -207,7 +217,7 @@ class UnidadPanelSql:
     def __enter__(self) -> Self:
         self._conexion = self._motor.connect()
         self._transaccion = self._conexion.begin()
-        self.panel = RepositorioPanelSql(self._conexion)
+        self.panel = RepositorioPanelSql(self._conexion, self._cifrador)
         self.cuentas = RepositorioCuentasSql(self._conexion, self._cifrador)
         return self
 

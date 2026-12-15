@@ -331,7 +331,7 @@ http://localhost:8000/docs mientras corre la API (en producción Caddy no la exp
 | `GET /historial/exportacion` | El mismo historial en CSV |
 | `GET /panel` | Resumen de la gerencia o jornada de la asistencia: las cifras del mes y cada cuota que falta pagar |
 | `GET /reportes/mensual` | Gerente: lo pagado, lo que falta y lo vencido de los últimos 12 meses |
-| `GET /reportes/mensual/{mes}` | Gerente: las cuotas que vencen en el mes `AAAA-MM`, con su estado y quién pagó |
+| `GET /reportes/mensual/{mes}` | Gerente: las cuotas que vencen en el mes `AAAA-MM`, con su estado, quién pagó y a quién se paga (`entidades`) |
 | `GET /reportes/mensual/{mes}/pdf` | Gerente: el mismo reporte en PDF |
 | `POST /reportes/mensual/{mes}/correo` | Gerente: el PDF por correo, a su cuenta o a hasta 5 direcciones (`para`), con un `mensaje` opcional |
 
@@ -628,11 +628,18 @@ tonos de la aplicación; las fuentes estáticas están en `reportes/infraestruct
 licencia OFL. Abre con el mes en una frase (cuánto vence, cuánto se pagó, cuánto falta y cuánto
 está vencido), sigue con la barra del dinero del mes y la comparación con el mes anterior, y luego:
 qué falta pagar (lo vencido primero), lo que sigue sin pagarse de meses anteriores, qué se pagó
-(cuándo y quién) y, si hay más de una, el avance por categoría.
+(cuándo y quién), a quién se paga y, si hay más de una, el avance por categoría.
+
+**A quién se paga.** La entidad de una cuota es quien la cobra: el emisor que la revisión con IA
+leyó del documento, que se descifra al armar el reporte (no se guarda otra copia). Se agrupa por
+RUC o, sin RUC, por el nombre sin tildes, mayúsculas ni signos; si el RUC es el de un proveedor
+registrado (aunque esté archivado), lleva el nombre del proveedor. Sin emisor leído va a «Otras».
+Cada entidad trae las mismas cifras que un mes (total, pagado, por pagar, vencido y cuotas).
 
 `GET /panel` entrega al gerente las cifras del mes en curso (`mes`: total, pagado, por verificar,
 por pagar, vencido y lo atrasado de meses anteriores) y a los dos roles cada cuota que falta pagar,
-con el pedido del gerente y el motivo de la última devolución, si los hay.
+con el pedido del gerente y el motivo de la última devolución, si los hay, cuándo se registró la
+deuda (`registrada_en`) y quién la cobra (`entidad`, como en el reporte mensual).
 
 **El reporte por correo.** `POST /reportes/mensual/{mes}/correo` arma el mismo PDF y lo envía por
 SMTP con un resumen en HTML: sin `para`, al correo de la cuenta del gerente, que queda como

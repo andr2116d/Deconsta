@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date, timedelta
 
 import pytest
@@ -8,7 +9,8 @@ from tests.conftest import Equipo
 from tests.test_categorias import sesion
 from tests.test_documentos import LEIDO, dobles
 from tests.test_historial import otra, pagada
-from tests.test_pagos import PAGOS, hoy
+from tests.test_pagos import PAGOS, deuda_de, hoy
+from tests.test_proveedores import DATOS, HIDRANDINA, PROVEEDORES, Cuenta
 
 REPORTES = "/api/v1/reportes/mensual"
 
@@ -76,6 +78,44 @@ def test_el_detalle_del_mes_dice_el_estado_de_cada_cuota_y_quien_pago(
     assert estados(mes_actual())["Luz de la casa"] == ("pagada", "Lucía Vega")
     resumen = gerente.get(f"{REPORTES}/{anterior:%Y-%m}").json()["resumen"]
     assert (resumen["vencido"], resumen["por_pagar"]) == ("99.00", "99.00")
+
+
+def test_el_mes_reparte_lo_pagado_y_lo_que_falta_entre_quienes_cobran(
+    asistente: TestClient, gerente: TestClient, equipo: Equipo
+) -> None:
+    pagada(asistente, gerente, 51)
+    otra(gerente, 52, "2026-09", concepto="Luz del local", cuotas=cuota(hoy(), "40.00"))
+    dobles(gerente).revisor.datos = replace(LEIDO, emisor="SEDAPAL  S.A.", emisor_ruc=None)
+    deuda_de(gerente, 53, concepto="Agua de la casa", cuotas=cuota(hoy(), "50.00"))
+    dobles(gerente).revisor.datos = replace(LEIDO, emisor=None, emisor_ruc=None, periodo="2026-10")
+    deuda_de(gerente, 54, concepto="Cuota del club", cuotas=cuota(hoy(), "30.00"))
+
+    def entidades() -> list[tuple[str | None, bool, str, str, str]]:
+        respuesta = gerente.get(f"{REPORTES}/{mes_actual()}")
+        assert respuesta.status_code == 200, respuesta.json()
+        reporte = respuesta.json()
+        claves = {c["concepto"]: c["entidad"] for c in reporte["cuotas"]}
+        assert claves == {
+            "Luz de la casa": f"ruc:{HIDRANDINA}",
+            "Luz del local": f"ruc:{HIDRANDINA}",
+            "Agua de la casa": "nombre:a s sedapal",
+            "Cuota del club": None,
+        }
+        return [
+            (e["nombre"], e["proveedor"], e["total"], e["pagado"], e["por_pagar"])
+            for e in reporte["entidades"]
+        ]
+
+    # Del que suma más al que suma menos, y lo que no dice quién cobra, al final.
+    assert entidades() == [
+        ("Hidrandina S.A.", False, "222.40", "182.40", "40.00"),
+        ("SEDAPAL S.A.", False, "50.00", "0.00", "50.00"),
+        (None, False, "30.00", "0.00", "30.00"),
+    ]
+    # Registrado como proveedor, lleva su nombre.
+    cuenta = Cuenta(gerente, equipo.gerente.id)
+    cuenta.abrir(cuenta.enviar(PROVEEDORES, DATOS, "proveedor"), "proveedor")
+    assert entidades()[0] == ("Hidrandina", True, "222.40", "182.40", "40.00")
 
 
 def test_el_reporte_es_solo_del_gerente_y_valida_el_mes(
