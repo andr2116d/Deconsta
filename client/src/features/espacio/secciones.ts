@@ -281,8 +281,8 @@ export const SECCIONES: readonly Seccion[] = [
   {
     nombre: 'pagos-cuenta',
     ruta: `${RUTA_CUENTA}/pagos`,
-    etiqueta: 'Tarjeta de pagos',
-    descripcion: 'La tarjeta con la que pagarás a tus proveedores.',
+    etiqueta: 'Medios de pago',
+    descripcion: 'Tu tarjeta, tus billeteras digitales y tu cuenta bancaria.',
     icono: 'tarjeta',
     ubicacion: 'cuenta',
     roles: ['gerente'],

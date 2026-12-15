@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { celular, numeroTarjeta, rucValido, vence } from '../formato'
+import { celular, esBcp, numeroTarjeta, rucValido, vence } from '../formato'
 
 describe('formato de proveedores y tarjeta', () => {
   it('revisa el RUC con su dígito verificador', () => {
@@ -16,5 +16,12 @@ describe('formato de proveedores y tarjeta', () => {
     expect(numeroTarjeta('378282246310005')).toBe('3782 822463 10005')
     expect(celular('987654321')).toBe('987 654 321')
     expect(vence({ vence_mes: 3, vence_anio: 2030 })).toBe('03/30')
+  })
+
+  it('reconoce el BCP elegido de la lista o escrito a mano', () => {
+    expect(esBcp('BCP')).toBe(true)
+    expect(esBcp('Banco de Crédito del Perú')).toBe(true)
+    expect(esBcp(' b.c.p ')).toBe(false)
+    expect(esBcp('BBVA')).toBe(false)
   })
 })
