@@ -4,6 +4,7 @@ import { RouterLink } from 'vue-router'
 
 import type { Usuario } from '@/features/acceso/types'
 import { useNotificacionesStore } from '@/features/notificaciones/stores/notificaciones'
+import FranjaModoPrueba from '@/features/reglas/components/FranjaModoPrueba.vue'
 import BaseIcono from '@/shared/components/BaseIcono.vue'
 import MarcaDeconsta from '@/shared/components/MarcaDeconsta.vue'
 
@@ -23,6 +24,7 @@ const espacio = computed(() =>
 
 <template>
   <header class="sticky top-0 z-30 border-b border-borde bg-white">
+    <FranjaModoPrueba />
     <div class="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-10 min-[1920px]:max-w-[1680px]">
       <div class="flex h-16 items-center gap-3 lg:h-[76px] lg:gap-6">
         <RouterLink
