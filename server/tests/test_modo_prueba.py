@@ -20,7 +20,7 @@ from tests.test_bcp import BcpFalso, Tiempo, transferir
 from tests.test_categorias import sesion
 from tests.test_documentos import LEIDO, dobles
 from tests.test_documentos import subir as subir_documento
-from tests.test_pagos import comprobante, pagar
+from tests.test_pagos import comprobante, pagar, voucher
 from tests.test_registro_simple import SIN_FOTO
 from tests.test_tarjeta_verificada import TARJETA
 from tests.test_yape import (
@@ -206,3 +206,22 @@ def test_en_prueba_cualquier_foto_paga_la_cuota_completa(
     assert dobles(cliente).revisor.comprobantes_revisados == revisados
     assert [(p["estado"], p["importe"]) for p in pagos] == [("confirmado", "250.00")] * 2
     assert asistente.get("/api/v1/pagos/por-pagar").json()["cuotas"] == []
+
+
+def test_en_prueba_el_voucher_se_lee_para_mostrarlo_pero_nunca_se_rechaza(
+    cliente: TestClient, equipo: Equipo
+) -> None:
+    sesion(cliente, equipo.gerente).put(MODO, json={"activo": True})
+    asistente = sesion(cliente, equipo.asistente)
+    deuda = asistente.post(DEUDAS, json=SIN_FOTO).json()["deuda"]
+    # Lo que leería la IA: otro monto y señales de alteración, que fuera de prueba lo rechazarían.
+    dobles(cliente).revisor.veredicto_comprobante = "alterado"
+    voucher(asistente, importe=Decimal("10.00"), codigo_pago=None)
+
+    subido = comprobante(asistente, deuda["id"], 631)
+
+    assert subido["estado"] == "listo", subido
+    assert [s["codigo"] for s in subido["senales"]] == ["MODO_PRUEBA"]
+    assert subido["lectura"]["importe"] == "10.00"
+    pago = pagar(asistente, deuda["id"], subido["id"])
+    assert (pago.status_code, pago.json()["importe"]) == (201, "250.00")
