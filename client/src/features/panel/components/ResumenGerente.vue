@@ -8,6 +8,7 @@ import BaseIcono from '@/shared/components/BaseIcono.vue'
 
 import type { CuotaPanel, Resumen } from '../types'
 import ListaDeudas from './ListaDeudas.vue'
+import MorasPendientes from './MorasPendientes.vue'
 
 /**
  * El resumen del gerente: la lista de lo que falta pagar, de lo vencido hace más tiempo a lo que
@@ -18,6 +19,7 @@ const props = defineProps<{
   hoy: string
   categoriaDe: (id: string | null) => Categoria | undefined
 }>()
+const emit = defineEmits<{ actualizar: []; 'sesion-terminada': [] }>()
 
 const pedido = (c: CuotaPanel) =>
   c.pedido
@@ -32,6 +34,12 @@ const nombre = computed(() => nombreMes(mesDe(props.hoy)).split(' ')[0] ?? '')
 
 <template>
   <div class="flex flex-col gap-3">
+    <MorasPendientes
+      class="mb-3"
+      :moras="resumen.moras_pendientes ?? []"
+      @completada="emit('actualizar')"
+      @sesion-terminada="emit('sesion-terminada')"
+    />
     <ListaDeudas
       titulo="Lo que falta pagar"
       :cuotas="resumen.cuotas"

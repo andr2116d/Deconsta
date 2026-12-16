@@ -33,6 +33,26 @@ export interface CuotaPanel {
   registrada_en: string | null
   /** Quién la cobra: el proveedor registrado o el emisor del documento; null si no se sabe. */
   entidad: string | null
+  /** Porcentaje diario de mora; null si no cobra. */
+  mora_diaria?: string | null
+  /** La mora de hoy y los días de atraso que cuenta; `total` = `importe` + `mora`. */
+  mora?: string
+  mora_dias?: number
+  total?: string
+  /** La cobra un proveedor registrado: la asistente la paga con un botón. */
+  de_proveedor?: boolean
+}
+
+/** Una cuota pagada a la que le faltó mora diaria: se completa con otro voucher. */
+export interface MoraPendiente {
+  pago_id: string
+  deuda_id: string
+  concepto: string
+  categoria_id: string | null
+  cuota: number
+  cuotas: number
+  pendiente: string
+  pagado_el: string
 }
 
 /** Las cuotas que vencen en el mes en curso, y lo que sigue sin pagarse de meses anteriores. */
@@ -59,6 +79,7 @@ export interface Resumen {
   /** Lo que falta pagar del mes en curso y lo atrasado, de la que vence antes a la que después. */
   cuotas: CuotaPanel[]
   mes: CifrasMes
+  moras_pendientes?: MoraPendiente[]
 }
 
 export interface Jornada {
@@ -71,6 +92,7 @@ export interface Jornada {
   cuotas: CuotaPanel[]
   /** Sobre este importe, lo registrado espera autorización; null: sin límite. */
   limite: string | null
+  moras_pendientes?: MoraPendiente[]
 }
 
 export interface Panel {
