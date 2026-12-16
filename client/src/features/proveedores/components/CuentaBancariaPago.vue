@@ -9,14 +9,15 @@ import BaseCampo from '@/shared/components/BaseCampo.vue'
 import BaseIcono from '@/shared/components/BaseIcono.vue'
 
 import { consultarCuentaPago, eliminarCuentaPago, registrarCuentaPago } from '../api/proveedores'
-import { MONEDAS, TIPOS_CUENTA, esBcp } from '../formato'
+import { BANCOS_GERENTE, MONEDAS, TIPOS_CUENTA, esBcp } from '../formato'
 import SelectorBanco from './SelectorBanco.vue'
 import type { CuentaPago, Moneda, TipoCuenta } from '../types'
 
 /**
  * La cuenta bancaria del gerente: viaja en un sobre y se guarda cifrada. Si es del BCP, con su clave
  * de internet sus asistentes pagan por transferencia desde Deconsta, en la PC donde está conectado
- * su celular. La clave nunca se muestra.
+ * su celular. La clave nunca se muestra. Al guardar una cuenta del BCP, el servicio de pagos
+ * verifica que esté a nombre del gerente: mientras, «Estamos verificando…».
  */
 const cuenta = ref<CuentaPago | null>(null)
 const cargada = ref(false)
@@ -83,7 +84,9 @@ async function guardar() {
       await registrarCuentaPago({ ...resto, ...(clave && delBcp.value ? { clave } : {}) })
     ).cuenta
     editando.value = false
-    exito.value = 'Cuenta guardada.'
+    exito.value = cuenta.value.verificada
+      ? 'Verificamos que la cuenta está a tu nombre y la guardamos.'
+      : 'Cuenta guardada.'
   } catch (causa) {
     if (causa instanceof ErrorApi && Object.keys(causa.campos).length) errores.value = causa.campos
     else fallo.value = mensaje(causa, 'No pudimos guardar la cuenta.')
@@ -139,6 +142,9 @@ onMounted(cargar)
             <dt class="sr-only">CCI</dt>
             <dd class="text-[12px] text-secundario tabular-nums">CCI {{ cuenta.cci }}</dd>
           </template>
+          <dd v-if="cuenta.verificada" class="text-[12px] font-bold text-exito">
+            Verificada a tu nombre
+          </dd>
           <template v-if="esBcp(cuenta.banco)">
             <dt class="sr-only">Clave de internet</dt>
             <dd v-if="cuenta.con_clave" class="text-[12px] text-secundario">
@@ -166,7 +172,7 @@ onMounted(cargar)
         class="grid gap-x-3 sm:grid-cols-2"
         @submit.prevent="guardar"
       >
-        <SelectorBanco v-model="datos.banco" :error="errores.banco" />
+        <SelectorBanco v-model="datos.banco" :entidades="BANCOS_GERENTE" :error="errores.banco" />
         <div class="grid grid-cols-2 gap-x-3">
           <label class="mb-4 flex flex-col gap-1.5 text-[12px] font-bold">
             Tipo
@@ -226,8 +232,24 @@ onMounted(cargar)
         >
           {{ errores.tipo ?? errores.moneda }}
         </p>
+        <p
+          v-if="enviando && delBcp"
+          role="status"
+          class="flex items-center gap-2 rounded-[7px] bg-acento-suave px-3 py-2 text-[12px] font-bold text-acento sm:col-span-2"
+        >
+          <span
+            aria-hidden="true"
+            class="size-3.5 shrink-0 animate-girar rounded-full border-2 border-current border-t-transparent"
+          />
+          Estamos verificando que la cuenta esté a tu nombre.
+        </p>
         <div class="flex flex-col-reverse gap-2 sm:col-span-2 sm:flex-row sm:justify-end">
-          <BaseBoton v-if="cuenta" variante="discreto" @click="editando = false">
+          <BaseBoton
+            v-if="cuenta"
+            variante="discreto"
+            :deshabilitado="enviando"
+            @click="editando = false"
+          >
             Cancelar
           </BaseBoton>
           <BaseBoton tipo="submit" :cargando="enviando">

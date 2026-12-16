@@ -78,12 +78,27 @@ class CuentaBancaria:
 
 # Los bancos cuya app Deconsta sabe manejar en el celular del gerente para pagar por transferencia.
 NOMBRES_BCP = ("bcp", "banco de credito", "banco de credito del peru")
+NOMBRES_BBVA = ("bbva", "bbva peru", "banco bbva", "bbva continental", "banco continental")
+
+
+def _entidad(banco: str) -> str:
+    sin_tildes = unicodedata.normalize("NFKD", banco).encode("ascii", "ignore").decode()
+    return " ".join(sin_tildes.casefold().replace(".", " ").split())
 
 
 def es_bcp(banco: str) -> bool:
     """Si la entidad es el BCP, se haya elegido de la lista («BCP») o escrito a mano."""
-    sin_tildes = unicodedata.normalize("NFKD", banco).encode("ascii", "ignore").decode()
-    return " ".join(sin_tildes.casefold().replace(".", " ").split()) in NOMBRES_BCP
+    return _entidad(banco) in NOMBRES_BCP
+
+
+def es_bbva(banco: str) -> bool:
+    return _entidad(banco) in NOMBRES_BBVA
+
+
+def banco_del_gerente(banco: str) -> bool:
+    """La cuenta del gerente es de un banco cuya app maneja el celular de pagos: BCP o BBVA. Las
+    de los proveedores pueden ser de cualquier banco."""
+    return es_bcp(banco) or es_bbva(banco)
 
 
 def clave_internet_valida(clave: str) -> bool:
@@ -306,6 +321,25 @@ class CuentaGuardada:
     cuenta: CuentaBancaria
     registrada_en: datetime
     con_clave: bool = False
+    # Si el servicio de pagos comprobó que está a nombre del gerente.
+    verificada: bool = False
+
+
+@dataclass(frozen=True)
+class TarjetaVerificada:
+    """La tarjeta está entre las del gerente en su banca por internet, con el mismo número,
+    vencimiento y código. Si es de débito, la cuenta a la que está asociada (sus 4 últimos dígitos
+    y su nombre, «Cuenta Digital Soles»): de ella salen las transferencias."""
+
+    cuenta_ultimos: str | None = None
+    cuenta_nombre: str | None = None
+    # El nombre completo del titular de la banca, para compararlo con el del gerente. No se guarda.
+    titular: str | None = None
+
+    @property
+    def cuenta_en_soles(self) -> bool:
+        nombre = _entidad(self.cuenta_nombre or "")
+        return self.cuenta_ultimos is not None and "dolar" not in nombre
 
 
 @dataclass(frozen=True)
@@ -318,3 +352,7 @@ class TarjetaGuardada:
     vence_mes: int
     vence_anio: int
     registrada_en: datetime
+    # Si el servicio de pagos comprobó que está a nombre del gerente.
+    verificada: bool = False
+    # Si guarda la clave de internet con la que se verificó (la clave nunca sale).
+    con_clave: bool = False

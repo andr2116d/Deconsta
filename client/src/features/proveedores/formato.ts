@@ -88,6 +88,9 @@ export const ENTIDADES: Record<string, string[]> = {
   ],
 }
 
+/** Los bancos de la cuenta del gerente: los que maneja el servicio de pagos. */
+export const BANCOS_GERENTE: Record<string, string[]> = { Bancos: ['BCP', 'BBVA'] }
+
 export const ES_ENTIDAD = (nombre: string) =>
   Object.values(ENTIDADES).some((grupo) => grupo.includes(nombre))
 

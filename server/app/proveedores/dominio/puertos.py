@@ -11,6 +11,7 @@ from app.proveedores.dominio.modelos import (
     Proveedor,
     ProveedorDetectado,
     TarjetaGuardada,
+    TarjetaVerificada,
 )
 
 
@@ -43,9 +44,38 @@ class RepositorioTarjetas(Protocol):
         """El número completo, solo para mostrarlo tras volver a pedir la contraseña."""
         ...
 
-    def guardar(self, gerente_id: UUID, tarjeta: DatosTarjeta, ahora: datetime) -> None: ...
+    def guardar(
+        self,
+        gerente_id: UUID,
+        tarjeta: DatosTarjeta,
+        ahora: datetime,
+        *,
+        clave: str | None = None,
+        verificada: TarjetaVerificada | None = None,
+    ) -> None:
+        """Sin clave se conserva la guardada. Sin verificación, queda sin verificar."""
+        ...
 
     def eliminar(self, gerente_id: UUID) -> bool: ...
+
+
+class VerificadorTarjetas(Protocol):
+    def verificar_tarjeta(
+        self, gerente_id: UUID, tarjeta: DatosTarjeta, clave: str | None
+    ) -> TarjetaVerificada | None:
+        """Comprueba en la banca por internet del gerente que la tarjeta es suya. `clave` es su
+        clave de internet (sin ella, la que ya guardó). None si no hay servicio de pagos con qué
+        verificar. Lanza TarjetaAjena si no es suya y VerificacionTarjetaFallida si no se pudo
+        comprobar."""
+        ...
+
+
+class VerificadorCuentas(Protocol):
+    def verificar_cuenta(self, gerente_id: UUID, cuenta: CuentaBancaria, clave: str | None) -> bool:
+        """Comprueba en la banca por internet del gerente que la cuenta es suya. False si no se
+        puede verificar (sin servicio de pagos, o un banco que no se maneja). Lanza CuentaAjena si
+        no es suya y VerificacionCuentaFallida si no se pudo comprobar."""
+        ...
 
 
 class RepositorioCuentasPago(Protocol):
@@ -54,7 +84,13 @@ class RepositorioCuentasPago(Protocol):
     def tiene_clave(self, gerente_id: UUID) -> bool: ...
 
     def guardar(
-        self, gerente_id: UUID, cuenta: CuentaBancaria, clave: str | None, ahora: datetime
+        self,
+        gerente_id: UUID,
+        cuenta: CuentaBancaria,
+        clave: str | None,
+        ahora: datetime,
+        *,
+        verificada: bool = False,
     ) -> None:
         """Sin clave se conserva la guardada, salvo que la cuenta ya no sea de un banco que se
         maneja desde el celular: entonces se borra."""

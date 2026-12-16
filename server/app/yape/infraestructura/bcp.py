@@ -19,14 +19,23 @@ Si el BCP pide el Token Digital, se valida solo en la misma app: se avanza con �
 constancia es la que descarga el BCP («Descargar» → «Guardar» en Descargas): un JPG limpio con el
 número de operación, que se trae del celular y se borra de él. Si no se puede descargar, se captura
 la pantalla.
+
+La tarjeta que registra el gerente se verifica aquí mismo, sin mover dinero: «Ver todos» (Tus
+productos) → «Mis productos», con las secciones de tarjetas de débito y de crédito abiertas. Solo
+se entra a las que terminan como la registrada: su detalle muestra la cuenta asociada y «Ver datos
+de tarjeta», que pide el Token Digital («VALIDAR», se valida solo) y muestra el número, el
+vencimiento y el código. Si coinciden, se lee el nombre completo del titular: «Configuración» →
+«Edita tus datos» → «Ver datos» (otra vez el Token). El BCP se cierra; nada de lo leído se guarda.
 """
 
 import logging
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from decimal import Decimal
 
+from app.proveedores.dominio.modelos import TarjetaVerificada
 from app.yape.dominio.errores import FalloCelular
 from app.yape.dominio.modelos import (
     Constancia,
@@ -80,6 +89,14 @@ TEXTOS_CUENTA_ERRADA = (
 BOTONES_TOKEN = ("siguiente", "continuar", "confirmar", "aceptar")
 MAXIMO_PASOS_TOKEN = 4
 TEXTOS_ERROR = ("lo sentimos", "no pudimos", "no se pudo", "ocurrió un error", "inténtalo")
+# El Token Digital no se puede usar dos veces seguidas: el BCP pide esperar unos segundos («En 45
+# segundos estará disponible»). Se espera lo que dice, con margen, hasta tres veces.
+ESPERAS_TOKEN = 3
+MARGEN_TOKEN = 3.0
+ESPERA_TOKEN_MAXIMA = 180
+# Las secciones de «Mis productos» donde están las tarjetas y las cuentas del titular.
+SECCIONES_TARJETAS = ("tarjetas de débito", "tarjetas de crédito")
+SECCIONES_CUENTAS = ("cuentas",)
 
 
 def _etiqueta(nodo: Nodo) -> str:
@@ -137,10 +154,28 @@ class PantallaBcp(Pantalla):
 
     @property
     def estorbo(self) -> Nodo | None:
-        """Lo que tapa el flujo y se quita sin pensarlo: el aviso de las opciones de desarrollador
-        y la calificación de Google Play."""
-        return self.id("developerModeRetryBCPButtonRectangle") or next(
-            (n for n in self.nodos if _etiqueta(n).casefold() == "ahora no"), None
+        """Lo que tapa el flujo y se quita sin pensarlo: el aviso de las opciones de desarrollador,
+        la calificación de Google Play y las ofertas del operador («Pulsa ACEPTAR para COMPRAR»),
+        que se cancelan."""
+        return (
+            self.id("developerModeRetryBCPButtonRectangle")
+            or next((n for n in self.nodos if _etiqueta(n).casefold() == "ahora no"), None)
+            or self._cancelar_oferta()
+        )
+
+    def _cancelar_oferta(self) -> Nodo | None:
+        """«Cancelar» de la oferta del operador, de su mismo diálogo: puede aparecer sobre otro
+        que también tiene «Cancelar» (el del Token Digital), que no se toca."""
+        oferta = next((n for n in self.nodos if "para comprar" in n.texto.casefold()), None)
+        if oferta is None:
+            return None
+        return next(
+            (
+                n
+                for n in reversed(self.nodos)
+                if _etiqueta(n).casefold() == "cancelar" and n.paquete == oferta.paquete
+            ),
+            None,
         )
 
     # Ingreso
@@ -296,6 +331,139 @@ class PantallaBcp(Pantalla):
         nodo = self.id("firstFieldRightOLLabelAmount")
         return nodo.texto.strip() if nodo and nodo.texto.strip() else None
 
+    # Las tarjetas del titular
+
+    @property
+    def ver_todos(self) -> Nodo | None:
+        """«Ver todos» de «Tus productos», en el inicio."""
+        return self.descripcion("Ver todos") or self.etiqueta("Ver todos")
+
+    @property
+    def mis_productos(self) -> bool:
+        return self.etiqueta("Mis productos") is not None and bool(self.ids("tvName"))
+
+    def seccion(self, nombre: str) -> Nodo | None:
+        return next((n for n in self.ids("tvName") if _etiqueta(n).casefold() == nombre), None)
+
+    def seccion_abierta(self, nombre: str) -> bool:
+        """Si la sección muestra sus tarjetas o dice que no tiene: entre su título y el de la
+        siguiente."""
+        dentro = False
+        for nodo in self.nodos:
+            if nodo.recurso.endswith(":id/tvName"):
+                if dentro:
+                    return False
+                dentro = _etiqueta(nodo).casefold() == nombre
+            elif dentro and (
+                nodo.recurso.endswith(":id/tvTempMaskedId")
+                or nodo.recurso.endswith(":id/textViewEmptyCardsTitle")
+            ):
+                return True
+        return False
+
+    def productos(self, secciones: tuple[str, ...]) -> list[Nodo]:
+        """Los productos listados en esas secciones, cada uno con su final enmascarado
+        («**** 4455»). Cuentas y tarjetas usan el mismo id: se separan por su sección."""
+        actual = ""
+        encontrados: list[Nodo] = []
+        for nodo in self.nodos:
+            if nodo.recurso.endswith(":id/tvName"):
+                actual = _etiqueta(nodo).casefold()
+            elif nodo.recurso.endswith(":id/tvTempMaskedId") and actual in secciones:
+                encontrados.append(nodo)
+        return encontrados
+
+    @property
+    def cuenta_detalle(self) -> tuple[str, str | None] | None:
+        """En el detalle de una cuenta: su número completo y su CCI, sin Token."""
+        nodo = self.id("productDetailNumberMaskAppCompatTextView")
+        numero = solo_digitos(nodo.texto) if nodo else ""
+        if len(numero) < 10:
+            return None
+        nodo_cci = self.id("productCCINumberTextView")
+        cci = solo_digitos(nodo_cci.texto) if nodo_cci else ""
+        return numero, cci or None
+
+    @property
+    def ver_datos(self) -> Nodo | None:
+        """En el detalle de una tarjeta, «Ver datos de tarjeta»."""
+        return self.id("fragmentDebitCardDisplayDataAppCompatTextView") or self.etiqueta(
+            "Ver datos de tarjeta"
+        )
+
+    @property
+    def cuenta_asociada(self) -> tuple[str | None, str | None]:
+        """De la tarjeta de débito: los 4 últimos dígitos de su cuenta y su nombre."""
+        mascara = self.id("itemAccountAssociatedContentMaskAppCompatTextView")
+        nombre = self.id("itemAccountAssociatedContentNameAppCompatTextView")
+        ultimos = solo_digitos(mascara.texto)[-4:] if mascara else ""
+        return ultimos or None, (_etiqueta(nombre) or None) if nombre else None
+
+    @property
+    def validar_token(self) -> Nodo | None:
+        """El diálogo «Token Digital»: «VALIDAR» confirma con el token de la misma app."""
+        if not self.contiene("token"):
+            return None
+        return next(
+            (n for n in self.nodos if _etiqueta(n).casefold() == "validar" and n.habilitado),
+            None,
+        )
+
+    @property
+    def datos_tarjeta(self) -> tuple[str, str, str] | None:
+        """El número, el vencimiento («MM/AA») y el código, cuando ya se muestran."""
+        numero = next((d for n in self.nodos if 13 <= len(d := solo_digitos(n.texto)) <= 19), None)
+        vence = next(
+            (t for n in self.nodos if re.fullmatch(r"\d{2}/\d{2,4}", t := n.texto.strip())),
+            None,
+        )
+        nodo_cvv = self.id("tvCardCVV")
+        cvv = solo_digitos(nodo_cvv.texto) if nodo_cvv else ""
+        if numero and vence and re.fullmatch(r"\d{3,4}", cvv):
+            return numero, vence, cvv
+        return None
+
+    @property
+    def espera_token(self) -> int | None:
+        """«Espera un poco más para utilizar tu Token Digital» — «En 45 segundos estará
+        disponible»: cuántos segundos (60 si no lo dice)."""
+        if not self.alguno(("espera un poco más", "estará disponible")):
+            return None
+        for nodo in self.nodos:
+            etiqueta = _etiqueta(nodo).casefold()
+            if minutos := re.search(r"(\d+)\s*minuto", etiqueta):
+                return int(minutos.group(1)) * 60
+            if segundos := re.search(r"(\d+)\s*segundo", etiqueta):
+                return int(segundos.group(1))
+        return 60
+
+    @property
+    def aceptar(self) -> Nodo | None:
+        return next((n for n in self.nodos if _etiqueta(n).casefold() == "aceptar"), None)
+
+    # El titular de la banca
+
+    @property
+    def configuracion(self) -> Nodo | None:
+        """La pestaña «Configuración» de la barra de abajo."""
+        return self.id("home_configuration") or self.descripcion("Configuración")
+
+    @property
+    def editar_datos(self) -> Nodo | None:
+        return self.id("tvEditData") or self.etiqueta("Edita tus datos")
+
+    @property
+    def ver_datos_personales(self) -> Nodo | None:
+        boton = self.id("preferencesProfileShowDataTextView")
+        return boton if boton is not None and _etiqueta(boton) == "Ver datos" else None
+
+    @property
+    def nombre_completo(self) -> str | None:
+        """El nombre del titular, cuando ya no está enmascarado («JO******* AN*******»)."""
+        nodo = self.id("txtNameComplete")
+        nombre = _etiqueta(nodo) if nodo else ""
+        return nombre if nombre and "*" not in nombre else None
+
     @property
     def importe_enviado(self) -> Decimal | None:
         return next(
@@ -315,6 +483,7 @@ class CelularBcp(Android[PantallaBcp]):
         reloj: Callable[[], float] = time.monotonic,
         simulacro: bool = False,
         guia: GuiaPantalla | None = None,
+        pin_respaldo: str | None = None,
     ) -> None:
         super().__init__(
             PantallaBcp,
@@ -328,6 +497,9 @@ class CelularBcp(Android[PantallaBcp]):
         # Recorre todo y se detiene justo antes de «Realizar transferencia»: para probar sin
         # enviar dinero.
         self._simulacro = simulacro
+        # El PIN de este celular (el de su configuración, como la clave de Sip): desbloquea el
+        # celular para verificar una tarjeta si el gerente no registró su clave de Yape.
+        self._pin_respaldo = pin_respaldo
 
     def transferir(
         self,
@@ -354,6 +526,213 @@ class CelularBcp(Android[PantallaBcp]):
             self._shell("am", "force-stop", PAQUETE_BCP)
         except FalloCelular:
             pass
+
+    def verificar_tarjeta(
+        self, numero: str, vence_mes: int, vence_anio: int, cvv: str, clave: str, pin: str
+    ) -> TarjetaVerificada | None:
+        """Si la tarjeta está entre las del titular del BCP, con el mismo número, vencimiento y
+        código; None si no. Lo leído no se guarda ni pasa a los volcados del simulacro: solo se
+        compara. Al terminar, pase lo que pase, el BCP se cierra para no dejar los datos en
+        pantalla."""
+        with self._sesion(clave, pin):
+            return self._buscar_tarjeta(numero, vence_mes, vence_anio, cvv)
+
+    def verificar_cuenta(self, numero: str, cci: str | None, clave: str, pin: str) -> str | None:
+        """El nombre completo del titular del BCP si la cuenta está entre las suyas, con el mismo
+        número (y el mismo CCI, si se registró); None si no. Sin mover dinero; el BCP se cierra al
+        terminar."""
+        with self._sesion(clave, pin):
+            return self._buscar_cuenta(numero, cci)
+
+    @contextmanager
+    def _sesion(self, clave: str, pin: str) -> Iterator[None]:
+        """Entra al BCP para leer, sin volcados de pantalla, y lo cierra pase lo que pase."""
+        volcado, self.volcado = self.volcado, None
+        try:
+            self._exigir_conectado()
+            self._empezar()
+            self._preparar(pin or self._pin_respaldo or "", PAQUETE_BCP)
+            self._abrir(
+                PAQUETE_BCP,
+                lambda p: p.de_bcp,
+                "BCP_NO_ABRIO",
+                "El BCP no se abrió. Revisa la pantalla del celular y vuelve a intentarlo.",
+            )
+            self._ingresar(clave)
+            yield
+        finally:
+            self.volcado = volcado
+            self._cerrar_bcp()
+
+    def _buscar_cuenta(self, numero: str, cci: str | None) -> str | None:
+        """Solo se entra a las cuentas que terminan igual; el detalle muestra el número completo
+        y el CCI sin Token. Si coinciden, el titular."""
+        numero = solo_digitos(numero)
+        coincidencias = [
+            i
+            for i, n in enumerate(self._mis_productos(SECCIONES_CUENTAS))
+            if solo_digitos(n.texto).endswith(numero[-4:])
+        ]
+        for vuelta, indice in enumerate(coincidencias):
+            if vuelta:
+                self._shell("input", "keyevent", "KEYCODE_BACK")
+                self._pausa(1.0)
+            cuentas = self._mis_productos(SECCIONES_CUENTAS)
+            if indice >= len(cuentas):
+                break
+            self._tocar(cuentas[indice])
+            leido, cci_leido = self._esperar(
+                lambda p: p.cuenta_detalle,
+                20,
+                "BCP_SIN_DETALLE_CUENTA",
+                "El BCP no abrió el detalle de la cuenta.",
+            )
+            if leido == numero and (not cci or not cci_leido or cci_leido == solo_digitos(cci)):
+                return self._titular(atras=0)
+        logger.info("BCP: la cuenta no está entre las del titular")
+        return None
+
+    def _buscar_tarjeta(
+        self, numero: str, vence_mes: int, vence_anio: int, cvv: str
+    ) -> TarjetaVerificada | None:
+        """Solo se entra a las tarjetas que terminan igual: si ninguna, no es suya."""
+        final = numero[-4:]
+        coincidencias = [
+            i
+            for i, n in enumerate(self._mis_productos(SECCIONES_TARJETAS))
+            if solo_digitos(n.texto).endswith(final)
+        ]
+        for vuelta, indice in enumerate(coincidencias):
+            if vuelta:
+                # De los datos al detalle y del detalle a «Mis productos».
+                for _ in range(2):
+                    self._shell("input", "keyevent", "KEYCODE_BACK")
+                    self._pausa(1.0)
+            tarjetas = self._mis_productos(SECCIONES_TARJETAS)
+            if indice >= len(tarjetas):
+                break
+            self._tocar(tarjetas[indice])
+            detalle = self._esperar(
+                lambda p: p if p.ver_datos else None,
+                20,
+                "BCP_SIN_DETALLE_TARJETA",
+                "El BCP no abrió el detalle de la tarjeta.",
+            )
+            cuenta_ultimos, cuenta_nombre = detalle.cuenta_asociada
+            leidos = self._con_token(
+                lambda p: p.ver_datos,
+                lambda p: p.datos_tarjeta,
+                "BCP_SIN_DATOS_TARJETA",
+                "El BCP no mostró los datos de la tarjeta.",
+            )
+            if _misma_tarjeta(leidos, numero, vence_mes, vence_anio, cvv):
+                return TarjetaVerificada(cuenta_ultimos, cuenta_nombre, self._titular())
+        logger.info("BCP: la tarjeta no está entre las del titular")
+        return None
+
+    def _titular(self, atras: int = 2) -> str:
+        """El nombre completo del titular: se vuelve a una pantalla con la barra de abajo (de los
+        datos de la tarjeta, dos veces atrás) y se va a «Configuración» → «Edita tus datos» → «Ver
+        datos», que pide el Token."""
+        for _ in range(atras):
+            self._shell("input", "keyevent", "KEYCODE_BACK")
+            self._pausa(1.0)
+        configuracion = self._esperar(
+            lambda p: p.configuracion,
+            15,
+            "BCP_SIN_CONFIGURACION",
+            "El BCP no mostró «Configuración».",
+        )
+        self._tocar(configuracion)
+        editar = self._esperar(
+            lambda p: p.editar_datos,
+            15,
+            "BCP_SIN_DATOS_PERSONALES",
+            "El BCP no mostró «Edita tus datos».",
+        )
+        self._tocar(editar)
+
+        return self._con_token(
+            lambda p: p.ver_datos_personales,
+            lambda p: p.nombre_completo,
+            "BCP_SIN_DATOS_PERSONALES",
+            "El BCP no mostró el nombre del titular.",
+        )
+
+    def _con_token[T](
+        self,
+        boton: Callable[[PantallaBcp], Nodo | None],
+        listo: Callable[[PantallaBcp], T | None],
+        codigo: str,
+        mensaje: str,
+    ) -> T:
+        """Toca el botón que pide el Token Digital («Ver datos»), lo valida («VALIDAR»: se valida
+        solo en la misma app) y espera lo que muestra. Si el BCP pide esperar porque el Token se
+        acaba de usar, acepta el aviso, espera los segundos que dice y lo vuelve a pedir."""
+        for _ in range(ESPERAS_TOKEN + 1):
+            pedido = validado = False
+            espera: int | None = None
+            limite = self._reloj() + 60
+            while self._reloj() < limite:
+                pantalla = self._pantalla()
+                resultado = listo(pantalla)
+                if resultado is not None:
+                    return resultado
+                if (segundos := pantalla.espera_token) is not None:
+                    if (aceptar := pantalla.aceptar) is not None:
+                        self._tocar(aceptar)
+                    espera = min(segundos, ESPERA_TOKEN_MAXIMA)
+                    break
+                if not validado and (validar := pantalla.validar_token) is not None:
+                    self._tocar(validar)
+                    validado = True
+                elif not pedido and (pedir := boton(pantalla)) is not None:
+                    self._tocar(pedir)
+                    pedido = True
+                self._pausa(0.6)
+            if espera is None:
+                raise FalloCelular(codigo, mensaje)
+            logger.info("BCP: el Token Digital estará disponible en %s s", espera)
+            self._pausa(espera + MARGEN_TOKEN)
+        raise FalloCelular(
+            "TOKEN_NO_DISPONIBLE", "El Token Digital del BCP no estuvo disponible a tiempo."
+        )
+
+    def _mis_productos(self, secciones: tuple[str, ...]) -> list[Nodo]:
+        """Los productos de esas secciones de «Mis productos» (desde el inicio, «Ver todos»), con
+        las secciones abiertas. Si el titular no tiene alguna, no aparece."""
+        pantalla = self._esperar(
+            lambda p: p if p.mis_productos or p.ver_todos else None,
+            20,
+            "BCP_SIN_PRODUCTOS",
+            "El BCP no mostró tus productos.",
+            objetivo="Llegar al inicio del BCP, donde está «Ver todos» de «Tus productos»",
+        )
+        if not pantalla.mis_productos:
+            ver_todos = pantalla.ver_todos
+            assert ver_todos is not None
+            self._tocar(ver_todos)
+            pantalla = self._esperar(
+                lambda p: p if p.mis_productos else None,
+                20,
+                "BCP_SIN_PRODUCTOS",
+                "El BCP no mostró tus productos.",
+            )
+        for seccion in secciones:
+            titulo = pantalla.seccion(seccion)
+            if titulo is None or pantalla.seccion_abierta(seccion):
+                continue
+            self._tocar(titulo)
+            try:
+                pantalla = self._esperar(
+                    lambda p, s=seccion: p if p.seccion_abierta(s) else None,  # type: ignore[misc]
+                    10,
+                    "BCP_SECCION_CERRADA",
+                    "",
+                )
+            except FalloCelular:
+                pantalla = self._pantalla()
+        return pantalla.productos(secciones)
 
     def _transferir(
         self,
@@ -751,6 +1130,15 @@ class CelularBcp(Android[PantallaBcp]):
             else datos.startswith(b"\x89PNG" if formato == "png" else b"%PDF")
         )
         return (datos, formato) if valido else (None, "")
+
+
+def _misma_tarjeta(
+    leidos: tuple[str, str, str], numero: str, vence_mes: int, vence_anio: int, cvv: str
+) -> bool:
+    """Número, vencimiento («MM/AA» o «MM/AAAA») y código, todos iguales."""
+    leido, vence, codigo = leidos
+    mes, anio = (int(parte) for parte in vence.split("/"))
+    return leido == numero and mes == vence_mes and anio % 100 == vence_anio % 100 and codigo == cvv
 
 
 def main() -> None:

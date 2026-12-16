@@ -110,6 +110,49 @@ def test_verifica_el_titular_por_el_servicio() -> None:
     assert remoto(red(cliente)).titular_de("952298729", "211602") == titular
 
 
+def test_verifica_la_tarjeta_por_el_servicio_sin_guardar_sus_datos() -> None:
+    from app.proveedores.dominio.modelos import TarjetaVerificada
+
+    cliente, celulares = servicio()
+    assert isinstance(celulares.bcp, CelularBcpFalso)
+    celular_remoto = remoto(red(cliente))
+    datos = ("4111111111114455", 12, 2030, "123", "654321", "211602")
+
+    assert celular_remoto.verificar_tarjeta(*datos) is None
+    suya = TarjetaVerificada("9091", "Cuenta Digital Soles", "JOHEL ANDREE VARGAS VILLANUEVA")
+    celulares.bcp.tarjeta = suya
+    assert celular_remoto.verificar_tarjeta(*datos) == suya
+    assert celulares.bcp.verificaciones == [datos, datos]
+    # Lo que el servicio recuerda de la operación no lleva la tarjeta ni la clave.
+    pedido = {
+        "id": "tarjeta-0001",
+        "tipo": "tarjeta",
+        "datos": dict(
+            zip(("numero", "vence_mes", "vence_anio", "cvv", "clave", "pin"), datos, strict=True)
+        ),
+    }
+    encabezados = {"Authorization": f"Bearer {TOKEN}"}
+    cliente.post("/operaciones", json=pedido, headers=encabezados)
+    recordada = cliente.get("/operaciones/tarjeta-0001", headers=encabezados).text
+    for secreto in ("4111111111114455", "654321", "211602", "2030"):
+        assert secreto not in recordada
+    # El vencimiento va como número.
+    malo = {**pedido, "id": "tarjeta-0002", "datos": {**pedido["datos"], "vence_mes": "12"}}
+    assert cliente.post("/operaciones", json=malo, headers=encabezados).status_code == 422
+
+
+def test_verifica_la_cuenta_por_el_servicio() -> None:
+    cliente, celulares = servicio()
+    assert isinstance(celulares.bcp, CelularBcpFalso)
+    celulares.bcp.titular_cuentas["57005570569091"] = "JOHEL ANDREE VARGAS VILLANUEVA"
+    celular_remoto = remoto(red(cliente))
+
+    assert celular_remoto.verificar_cuenta("57005570569091", None, "654321", "211602") == (
+        "JOHEL ANDREE VARGAS VILLANUEVA"
+    )
+    assert celular_remoto.verificar_cuenta("19312345678055", "1", "654321", "211602") is None
+
+
 def test_la_falla_del_celular_llega_igual_a_la_api() -> None:
     fallo = FalloCelular("SALDO_INSUFICIENTE", "Sin saldo: no se envió nada.")
     cliente, _ = servicio(CelularFalso(fallo=fallo, fallar_en=Paso.IMPORTE))

@@ -22,6 +22,7 @@ from app.proveedores.dominio.modelos import (
     Proveedor,
     ProveedorDetectado,
     TarjetaGuardada,
+    TarjetaVerificada,
     TipoCuenta,
     es_bcp,
     huella_ruc,
@@ -219,7 +220,8 @@ class RepositorioTarjetasSql:
     def _datos(self, gerente_id: UUID) -> dict[str, Any] | None:
         fila = self._conexion.execute(
             text(
-                "SELECT datos_cifrados, registrada_en FROM tarjeta_pago"
+                "SELECT datos_cifrados, registrada_en, verificada_en IS NOT NULL AS verificada,"
+                " clave_cifrada IS NOT NULL AS con_clave FROM tarjeta_pago"
                 " WHERE gerente_id = :gerente_id"
             ),
             {"gerente_id": gerente_id},
@@ -230,6 +232,8 @@ class RepositorioTarjetasSql:
             self._cifrador.descifrar(fila.datos_cifrados, contexto_tarjeta("datos", gerente_id))
         )
         datos["registrada_en"] = fila.registrada_en
+        datos["verificada"] = fila.verificada
+        datos["con_clave"] = fila.con_clave
         return datos
 
     def de(self, gerente_id: UUID) -> TarjetaGuardada | None:
@@ -244,13 +248,23 @@ class RepositorioTarjetasSql:
             vence_mes=int(datos["vence_mes"]),
             vence_anio=int(datos["vence_anio"]),
             registrada_en=datos["registrada_en"],
+            verificada=datos["verificada"],
+            con_clave=datos["con_clave"],
         )
 
     def numero(self, gerente_id: UUID) -> str | None:
         datos = self._datos(gerente_id)
         return str(datos["numero"]) if datos else None
 
-    def guardar(self, gerente_id: UUID, tarjeta: DatosTarjeta, ahora: datetime) -> None:
+    def guardar(
+        self,
+        gerente_id: UUID,
+        tarjeta: DatosTarjeta,
+        ahora: datetime,
+        *,
+        clave: str | None = None,
+        verificada: TarjetaVerificada | None = None,
+    ) -> None:
         datos = json.dumps(
             {
                 "numero": tarjeta.numero,
@@ -259,18 +273,41 @@ class RepositorioTarjetasSql:
                 "vence_anio": tarjeta.vence_anio,
             }
         )
+        verificacion = (
+            json.dumps(
+                {
+                    "cuenta_ultimos": verificada.cuenta_ultimos,
+                    "cuenta_nombre": verificada.cuenta_nombre,
+                }
+            )
+            if verificada
+            else None
+        )
         self._conexion.execute(
             text(
-                "INSERT INTO tarjeta_pago (gerente_id, datos_cifrados, cvv_cifrado, registrada_en)"
-                " VALUES (:gerente_id, :datos, :cvv, :ahora)"
+                "INSERT INTO tarjeta_pago (gerente_id, datos_cifrados, cvv_cifrado, clave_cifrada,"
+                " verificacion_cifrada, verificada_en, registrada_en)"
+                " VALUES (:gerente_id, :datos, :cvv, :clave, :verificacion, :verificada_en, :ahora)"
                 " ON CONFLICT (gerente_id) DO UPDATE SET datos_cifrados = excluded.datos_cifrados,"
-                " cvv_cifrado = excluded.cvv_cifrado, registrada_en = excluded.registrada_en"
+                " cvv_cifrado = excluded.cvv_cifrado,"
+                " clave_cifrada = COALESCE(excluded.clave_cifrada, tarjeta_pago.clave_cifrada),"
+                " verificacion_cifrada = excluded.verificacion_cifrada,"
+                " verificada_en = excluded.verificada_en, registrada_en = excluded.registrada_en"
             ),
             {
                 "gerente_id": gerente_id,
                 "datos": self._cifrador.cifrar(datos, contexto_tarjeta("datos", gerente_id)),
                 # Contexto propio: ninguna lectura de la tarjeta para mostrarla puede abrirlo.
                 "cvv": self._cifrador.cifrar(tarjeta.cvv, contexto_tarjeta("cvv", gerente_id)),
+                "clave": self._cifrador.cifrar(clave, contexto_tarjeta("clave", gerente_id))
+                if clave
+                else None,
+                "verificacion": self._cifrador.cifrar(
+                    verificacion, contexto_tarjeta("verificacion", gerente_id)
+                )
+                if verificacion
+                else None,
+                "verificada_en": ahora if verificada else None,
                 "ahora": ahora,
             },
         )
@@ -309,7 +346,8 @@ class RepositorioCuentasPagoSql:
     def de(self, gerente_id: UUID) -> CuentaGuardada | None:
         fila = self._conexion.execute(
             text(
-                "SELECT datos_cifrados, registrada_en, clave_cifrada IS NOT NULL AS con_clave"
+                "SELECT datos_cifrados, registrada_en, clave_cifrada IS NOT NULL AS con_clave,"
+                " verificada_en IS NOT NULL AS verificada"
                 " FROM cuenta_pago WHERE gerente_id = :gerente_id"
             ),
             {"gerente_id": gerente_id},
@@ -319,14 +357,20 @@ class RepositorioCuentasPagoSql:
         cuenta = cuenta_desde_json(
             self._cifrador.descifrar(fila.datos_cifrados, contexto_cuenta_pago(gerente_id))
         )
-        return CuentaGuardada(cuenta, fila.registrada_en, fila.con_clave)
+        return CuentaGuardada(cuenta, fila.registrada_en, fila.con_clave, fila.verificada)
 
     def tiene_clave(self, gerente_id: UUID) -> bool:
         guardada = self.de(gerente_id)
         return guardada is not None and guardada.con_clave
 
     def guardar(
-        self, gerente_id: UUID, cuenta: CuentaBancaria, clave: str | None, ahora: datetime
+        self,
+        gerente_id: UUID,
+        cuenta: CuentaBancaria,
+        clave: str | None,
+        ahora: datetime,
+        *,
+        verificada: bool = False,
     ) -> None:
         datos = json.dumps(
             {
@@ -341,11 +385,12 @@ class RepositorioCuentasPagoSql:
         conservar = "cuenta_pago.clave_cifrada" if es_bcp(cuenta.banco) else "NULL"
         self._conexion.execute(
             text(
-                "INSERT INTO cuenta_pago (gerente_id, datos_cifrados, clave_cifrada, registrada_en)"
-                " VALUES (:gerente_id, :datos, :clave, :ahora)"
+                "INSERT INTO cuenta_pago"
+                " (gerente_id, datos_cifrados, clave_cifrada, verificada_en, registrada_en)"
+                " VALUES (:gerente_id, :datos, :clave, :verificada_en, :ahora)"
                 " ON CONFLICT (gerente_id) DO UPDATE SET datos_cifrados = excluded.datos_cifrados,"
                 f" clave_cifrada = COALESCE(excluded.clave_cifrada, {conservar}),"
-                " registrada_en = excluded.registrada_en"
+                " verificada_en = excluded.verificada_en, registrada_en = excluded.registrada_en"
             ),
             {
                 "gerente_id": gerente_id,
@@ -353,6 +398,7 @@ class RepositorioCuentasPagoSql:
                 "clave": self._cifrador.cifrar(clave, contexto_cuenta_pago(gerente_id, "clave"))
                 if clave and es_bcp(cuenta.banco)
                 else None,
+                "verificada_en": ahora if verificada else None,
                 "ahora": ahora,
             },
         )

@@ -224,8 +224,11 @@ describe('ReporteMesView', () => {
         // Texto y no un Blob: en Node 22, Response no acepta el Blob de jsdom.
         new Response('%PDF-1.4', { headers: { 'Content-Type': 'application/pdf' } }),
     })
-    const crear = vi.fn(() => 'blob:pdf')
-    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: crear, revokeObjectURL: vi.fn() }))
+    const crear = vi.fn<() => string>(() => 'blob:pdf')
+    vi.stubGlobal(
+      'URL',
+      Object.assign(URL, { createObjectURL: crear, revokeObjectURL: vi.fn<() => void>() }),
+    )
     const clics = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
     const { vista } = await montar('/reportes/2026-12')
 
