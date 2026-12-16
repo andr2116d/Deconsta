@@ -1,14 +1,16 @@
 """El modo prueba, para una demostración: lo activa y lo apaga solo el gerente, lo ve todo el
 espacio y, mientras está activo, no se comprueba a nombre de quién están las cuentas (del
-proveedor ni del gerente), se aceptan documentos inventados y el voucher no se revisa: cualquier
-foto paga la cuota."""
+proveedor ni del gerente), se aceptan documentos inventados y del voucher solo se revisa el monto,
+contra lo que se debe hoy."""
 
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.acceso.dominio.modelos import Rol
+from app.deudas.dominio.modelos import LugarPago
 from app.yape.dominio.errores import YapeSinConfigurar
 from app.yape.dominio.modelos import Envio, Paso, TitularBilletera
 from app.yape.infraestructura.bcp import CelularBcp
@@ -20,7 +22,7 @@ from tests.test_bcp import BcpFalso, Tiempo, transferir
 from tests.test_categorias import sesion
 from tests.test_documentos import LEIDO, dobles
 from tests.test_documentos import subir as subir_documento
-from tests.test_pagos import comprobante, pagar, voucher
+from tests.test_pagos import comprobante, hoy, pagar, voucher
 from tests.test_registro_simple import SIN_FOTO
 from tests.test_tarjeta_verificada import TARJETA
 from tests.test_yape import (
@@ -181,47 +183,162 @@ def test_el_bcp_sin_origen_ni_clave_usa_la_clave_del_servicio() -> None:
     assert bcp.clave == CLAVE_BCP
 
 
-def test_en_prueba_cualquier_foto_paga_la_cuota_completa(
-    cliente: TestClient, equipo: Equipo
-) -> None:
+def test_en_prueba_del_voucher_solo_se_revisa_el_monto(cliente: TestClient, equipo: Equipo) -> None:
     sesion(cliente, equipo.gerente).put(MODO, json={"activo": True})
     asistente = sesion(cliente, equipo.asistente)
     primera = asistente.post(DEUDAS, json=SIN_FOTO).json()["deuda"]
     segunda = asistente.post(DEUDAS, json={**SIN_FOTO, "concepto": "Tóner de la impresora"}).json()[
         "deuda"
     ]
+    # Alterado, de otra fecha, con otro código y otra operación: fuera de prueba lo rechazarían.
+    dobles(cliente).revisor.veredicto_comprobante = "alterado"
+    voucher(
+        asistente,
+        importe=Decimal("250.00"),
+        pagado_el=hoy() - timedelta(days=40),
+        codigo_pago="ZZ-999",
+        lugar=LugarPago.BANCA_DIGITAL,
+    )
 
-    # Una foto que no se puede leer, y la misma foto para las dos deudas: no se revisa.
-    dobles(cliente).lector.texto = "~~ ::"
-    revisados = dobles(cliente).revisor.comprobantes_revisados
     pagos = []
     for deuda in (primera, segunda):
+        # La misma foto sirve para las dos: tampoco se revisa si se repite.
         subido = comprobante(asistente, deuda["id"], 601)
-        assert subido["estado"] == "listo", subido
-        assert [s["codigo"] for s in subido["senales"]] == ["MODO_PRUEBA"]
+        assert (subido["estado"], subido["senales"]) == ("listo", []), subido
         respuesta = pagar(asistente, deuda["id"], subido["id"])
         assert respuesta.status_code == 201, respuesta.json()
         pagos.append(respuesta.json())
 
-    assert dobles(cliente).revisor.comprobantes_revisados == revisados
-    assert [(p["estado"], p["importe"]) for p in pagos] == [("confirmado", "250.00")] * 2
-    assert asistente.get("/api/v1/pagos/por-pagar").json()["cuotas"] == []
+    assert [(p["estado"], p["importe"], p["pagado_el"]) for p in pagos] == [
+        ("confirmado", "250.00", hoy().isoformat())
+    ] * 2
 
 
-def test_en_prueba_el_voucher_se_lee_para_mostrarlo_pero_nunca_se_rechaza(
+def test_en_prueba_un_voucher_por_mas_no_paga_la_cuota(cliente: TestClient, equipo: Equipo) -> None:
+    sesion(cliente, equipo.gerente).put(MODO, json={"activo": True})
+    asistente = sesion(cliente, equipo.asistente)
+    deuda = asistente.post(DEUDAS, json=SIN_FOTO).json()["deuda"]
+    voucher(asistente, importe=Decimal("300.00"))
+
+    subido = comprobante(asistente, deuda["id"], 611)
+
+    assert subido["estado"] == "rechazado", subido
+    assert [s["codigo"] for s in subido["senales"]] == ["MONTO_MAYOR"]
+    assert pagar(asistente, deuda["id"], subido["id"]).status_code == 409
+    # Ni registrándolo sin verificar: eso no es de la asistente.
+    omitido = asistente.post(
+        "/api/v1/pagos",
+        json={
+            "deuda_id": deuda["id"],
+            "cuota": 1,
+            "comprobantes": [subido["id"]],
+            "omitir_verificacion": True,
+        },
+    )
+    assert omitido.status_code == 403
+
+
+def test_en_prueba_por_menos_se_completa_con_otros_vouchers(
     cliente: TestClient, equipo: Equipo
 ) -> None:
     sesion(cliente, equipo.gerente).put(MODO, json={"activo": True})
     asistente = sesion(cliente, equipo.asistente)
     deuda = asistente.post(DEUDAS, json=SIN_FOTO).json()["deuda"]
-    # Lo que leería la IA: otro monto y señales de alteración, que fuera de prueba lo rechazarían.
-    dobles(cliente).revisor.veredicto_comprobante = "alterado"
-    voucher(asistente, importe=Decimal("10.00"), codigo_pago=None)
+    voucher(
+        asistente,
+        importe=Decimal("100.00"),
+        lugar=LugarPago.BANCA_DIGITAL,
+        numero_operacion="111",
+    )
+    primero = comprobante(asistente, deuda["id"], 621)
+    assert primero["estado"] == "listo", primero
+    assert [s["codigo"] for s in primero["senales"]] == ["PAGO_PARCIAL"]
+    solo = pagar(asistente, deuda["id"], primero["id"])
+    assert solo.status_code == 422, solo.json()
+    assert "falta S/ 150.00" in solo.json()["detail"]
+
+    # Otro día y otro lugar: en prueba se suman igual.
+    voucher(
+        asistente,
+        importe=Decimal("150.00"),
+        lugar=LugarPago.AGENTE,
+        numero_operacion="222",
+        pagado_el=hoy() - timedelta(days=3),
+    )
+    segundo = comprobante(asistente, deuda["id"], 622)
+    pago = pagar(asistente, deuda["id"], primero["id"], segundo["id"])
+
+    assert pago.status_code == 201, pago.json()
+    assert (pago.json()["estado"], pago.json()["importe"]) == ("confirmado", "250.00")
+
+
+def _vencida_con_mora(asistente: TestClient) -> dict:
+    """S/ 100 que vencieron hace 5 días, con 1 % diario: hoy se deben S/ 105."""
+    vence = (hoy() - timedelta(days=5)).isoformat()
+    respuesta = asistente.post(
+        DEUDAS,
+        json={
+            **SIN_FOTO,
+            "cuotas": [{"vence_el": vence, "importe": "100.00"}],
+            "mora_diaria": "1",
+        },
+    )
+    assert respuesta.status_code == 201, respuesta.json()
+    return respuesta.json()["deuda"]
+
+
+def test_en_prueba_sin_la_mora_de_hoy_la_mora_queda_pendiente(
+    cliente: TestClient, equipo: Equipo
+) -> None:
+    sesion(cliente, equipo.gerente).put(MODO, json={"activo": True})
+    asistente = sesion(cliente, equipo.asistente)
+    deuda = _vencida_con_mora(asistente)
+    # Fechado el día del vencimiento: en prueba la mora se cuenta igual hasta hoy.
+    voucher(asistente, importe=Decimal("100.00"), pagado_el=hoy() - timedelta(days=5))
 
     subido = comprobante(asistente, deuda["id"], 631)
-
     assert subido["estado"] == "listo", subido
-    assert [s["codigo"] for s in subido["senales"]] == ["MODO_PRUEBA"]
-    assert subido["lectura"]["importe"] == "10.00"
-    pago = pagar(asistente, deuda["id"], subido["id"])
-    assert (pago.status_code, pago.json()["importe"]) == (201, "250.00")
+    assert [s["codigo"] for s in subido["senales"]] == ["MORA_PENDIENTE"]
+    pago = pagar(asistente, deuda["id"], subido["id"]).json()
+
+    assert (pago["importe"], pago["mora"], pago["mora_pendiente"]) == ("100.00", "0", "5.00")
+
+
+def test_en_prueba_con_la_mora_de_hoy_la_cuota_queda_pagada(
+    cliente: TestClient, equipo: Equipo
+) -> None:
+    sesion(cliente, equipo.gerente).put(MODO, json={"activo": True})
+    asistente = sesion(cliente, equipo.asistente)
+    deuda = _vencida_con_mora(asistente)
+    voucher(asistente, importe=Decimal("105.00"))
+
+    subido = comprobante(asistente, deuda["id"], 641)
+    pago = pagar(asistente, deuda["id"], subido["id"]).json()
+
+    assert (pago["importe"], pago["mora"], pago["mora_pendiente"]) == ("105.00", "5.00", "0")
+
+
+def test_en_prueba_el_mismo_voucher_se_sube_dos_veces_y_se_suma(
+    cliente: TestClient, equipo: Equipo
+) -> None:
+    sesion(cliente, equipo.gerente).put(MODO, json={"activo": True})
+    asistente = sesion(cliente, equipo.asistente)
+    deuda = asistente.post(
+        DEUDAS,
+        json={
+            **SIN_FOTO,
+            "cuotas": [{"vence_el": SIN_FOTO["cuotas"][0]["vence_el"], "importe": "2.00"}],
+        },
+    ).json()["deuda"]
+    voucher(asistente, importe=Decimal("1.00"))
+
+    # La misma foto, la misma operación, en la misma deuda.
+    primero = comprobante(asistente, deuda["id"], 651)
+    segundo = comprobante(asistente, deuda["id"], 651)
+    assert [(c["estado"], [s["codigo"] for s in c["senales"]]) for c in (primero, segundo)] == [
+        ("listo", ["PAGO_PARCIAL"])
+    ] * 2
+    pago = pagar(asistente, deuda["id"], primero["id"], segundo["id"])
+
+    assert pago.status_code == 201, pago.json()
+    assert (pago.json()["estado"], pago.json()["importe"]) == ("confirmado", "2.00")
