@@ -28,7 +28,9 @@ import type { DestinoYape, MedioPago, PasoYapeo, Yapeo } from '../types'
  * pago corre en el celular del gerente; al terminar, su constancia ya es el voucher de la cuota: se
  * espera su revisión y el pago se registra confirmado.
  */
-const props = defineProps<{ deudaId: string; cuota?: number }>()
+/** Con `inmediato` (registrar y pagar en un solo paso), el pago empieza solo si el destino está
+ * listo, sin esperar a que se toque «Pagar». */
+const props = defineProps<{ deudaId: string; cuota?: number; inmediato?: boolean }>()
 const emit = defineEmits<{ pagado: [pago: Pago] }>()
 
 type Etapa = Exclude<PasoYapeo, 'fallido'> | 'verificando' | 'registrando' | 'pagado'
@@ -211,7 +213,10 @@ function cerrar() {
   }
 }
 
-onMounted(revisar)
+onMounted(async () => {
+  await revisar()
+  if (props.inmediato && listo.value) void pagar()
+})
 onBeforeUnmount(() => {
   vigente = false
   if (vista.value) URL.revokeObjectURL(vista.value)

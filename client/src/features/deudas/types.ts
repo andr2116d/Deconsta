@@ -98,7 +98,10 @@ export interface Cuota {
 
 export interface Deuda {
   id: string
-  documento_id: string
+  /** null si se registró sin foto. */
+  documento_id: string | null
+  /** El proveedor a quien se le debe, si se eligió o se reconoció por su RUC. */
+  proveedor_id: string | null
   concepto: string
   categoria_id: string | null
   tipo_documento: TipoDocumento
@@ -141,7 +144,9 @@ export interface CuotaNueva {
 }
 
 export interface NuevaDeuda {
-  documento_id: string
+  /** null para registrar sin foto (registro simple). */
+  documento_id: string | null
+  proveedor_id?: string | null
   concepto: string
   categoria_id: string | null
   lugares_pago: LugarPago[]
@@ -150,6 +155,16 @@ export interface NuevaDeuda {
   titular_tipo_documento: TipoDocumentoTitular | null
   titular_numero_documento: string | null
   codigo_pago: string | null
+}
+
+/** Cómo se registra una deuda en el espacio (GET /deudas/registro). */
+export interface OpcionesRegistro {
+  /** Foto opcional, lo mínimo y nada espera autorización. */
+  simple: boolean
+  /** Si se puede pagar desde el celular de pagos: con él, «Registrar y pagar». */
+  pago_celular: boolean
+  /** Los proveedores activos del espacio, para elegir a quién se le debe. */
+  proveedores: { id: string; nombre: string }[]
 }
 
 /** Deuda que ya usa un documento, en DOCUMENTO_YA_REGISTRADO. */

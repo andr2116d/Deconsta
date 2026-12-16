@@ -6,6 +6,7 @@ import type {
   DeudaDetalle,
   Documento,
   NuevaDeuda,
+  OpcionesRegistro,
   RegistroDeuda,
 } from '../types'
 
@@ -26,6 +27,9 @@ export const consultarDocumento = (id: string) => solicitar<Documento>(documento
 export const descargarDocumento = (id: string) => descargar(`${documento(id)}/contenido`)
 
 export const registrarDeuda = (datos: NuevaDeuda) => enviarJson<RegistroDeuda>('/deudas', datos)
+
+/** Si el registro es simple, si se puede pagar desde el celular y los proveedores a elegir. */
+export const consultarOpcionesRegistro = () => solicitar<OpcionesRegistro>('/deudas/registro')
 
 export const listarPendientes = () => solicitar<Deuda[]>('/deudas?pendientes=true')
 
