@@ -7,6 +7,7 @@ import type { Deuda } from '../types'
 const DEUDA: Deuda = {
   id: 'x1',
   documento_id: 'd1',
+  proveedor_id: null,
   concepto: 'Luz de la casa',
   categoria_id: null,
   tipo_documento: 'recibo_servicio',
