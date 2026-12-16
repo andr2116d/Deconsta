@@ -13,6 +13,7 @@ describe('secciones del espacio', () => {
       'Por verificar',
       'Por pagar',
       'Calendario',
+      'Pagadas',
       'Historial',
       'Reportes',
       'Mi equipo',
@@ -27,6 +28,7 @@ describe('secciones del espacio', () => {
       'Pagos por completar',
       'Mis registros',
       'Calendario',
+      'Pagadas',
     ])
     expect(etiquetas('asistente', 'cuenta')).not.toContain('Límites y categorías')
   })
