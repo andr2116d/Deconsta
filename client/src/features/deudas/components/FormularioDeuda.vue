@@ -89,39 +89,35 @@ const puedePagar = computed(
     Boolean(datos.proveedor_id) &&
     Boolean(props.opciones?.pago_celular),
 )
-// La mora diaria la propone el proveedor elegido; si se escribe a mano, ya no se reemplaza.
-const moraEditada = ref(false)
+// Si el proveedor elegido tiene mora, se aplica la suya: solo se puede desactivar para esta deuda.
+// Sin mora del proveedor, se escribe a mano (opcional).
 const proveedorElegido = computed(
   () => props.opciones?.proveedores.find((p) => p.id === datos.proveedor_id) ?? null,
 )
-watch(
-  proveedorElegido,
-  (proveedor) => {
-    if (moraEditada.value) return
-    datos.mora_diaria = proveedor?.mora_diaria ? `${Number(proveedor.mora_diaria)}` : ''
-  },
-  { immediate: true },
+const moraFija = computed(() =>
+  proveedorElegido.value?.mora_diaria ? `${Number(proveedorElegido.value.mora_diaria)}` : null,
 )
-const errorMora = computed(() => errorTasa(datos.mora_diaria))
+const moraActiva = ref(true)
+watch(proveedorElegido, () => (moraActiva.value = true))
+/** El porcentaje que se registra con la deuda; vacío si no cobra mora. */
+const tasaEfectiva = computed(() =>
+  moraFija.value !== null ? (moraActiva.value ? moraFija.value : '') : datos.mora_diaria,
+)
+const errorMora = computed(() => (moraFija.value !== null ? null : errorTasa(datos.mora_diaria)))
 const avisoMora = computed(() => {
-  if (!datos.mora_diaria.trim() || errorMora.value) return null
+  if (!tasaEfectiva.value.trim() || errorMora.value) return null
   const importe = (datos.en_cuotas ? datos.cuotas[0]?.importe : datos.importe) ?? ''
-  const porDia = moraPorDia(importe, datos.mora_diaria)
+  const porDia = moraPorDia(importe, tasaEfectiva.value)
   const monto = Number.parseFloat(importe.replace(',', '.'))
-  const cuanto = porDia
-    ? `Cada día de atraso suma S/ ${porDia.toFixed(2)} (${tasa(datos.mora_diaria)} de S/ ${monto.toFixed(2)}), desde el día siguiente al vencimiento.`
-    : `Cada día de atraso suma el ${tasa(datos.mora_diaria)} del importe, desde el día siguiente al vencimiento.`
-  const origen =
-    proveedorElegido.value?.mora_diaria && !moraEditada.value
-      ? ` La propone ${proveedorElegido.value.nombre}; puedes cambiarla solo para esta deuda.`
-      : ''
-  return `${cuanto}${origen}`
+  return porDia
+    ? `Cada día de atraso suma S/ ${porDia.toFixed(2)} (${tasa(tasaEfectiva.value)} de S/ ${monto.toFixed(2)}), desde el día siguiente al vencimiento.`
+    : `Cada día de atraso suma el ${tasa(tasaEfectiva.value)} del importe, desde el día siguiente al vencimiento.`
 })
 /** Con mora y ya vencida: lo que se debe hoy, con los días de atraso. */
 const moraVencida = computed(() => {
-  if (!vencidaHace.value || !datos.mora_diaria.trim() || errorMora.value) return null
+  if (!vencidaHace.value || !tasaEfectiva.value.trim() || errorMora.value) return null
   const importe = (datos.en_cuotas ? datos.cuotas[0]?.importe : datos.importe) ?? ''
-  const porDia = moraPorDia(importe, datos.mora_diaria)
+  const porDia = moraPorDia(importe, tasaEfectiva.value)
   if (!porDia) return null
   const monto = Number.parseFloat(importe.replace(',', '.'))
   const mora = porDia * vencidaHace.value
@@ -261,7 +257,7 @@ async function enviar(pagar = false) {
       titular_tipo_documento: datos.titular_tipo,
       titular_numero_documento: datos.titular_tipo ? datos.titular_numero : null,
       codigo_pago: datos.codigo_pago || null,
-      mora_diaria: aTasa(datos.mora_diaria),
+      mora_diaria: aTasa(tasaEfectiva.value),
     })
     emit('registrada', registro, pagar && puedePagar.value)
   } catch (error) {
@@ -351,7 +347,7 @@ async function enviar(pagar = false) {
       <BaseAviso v-if="vencidaHace" tono="aviso" :titulo="textoVencida(vencidaHace)">
         Puedes registrarla y pagarla igual.
         <template v-if="moraVencida">
-          Con la mora de {{ tasa(datos.mora_diaria) }} diario, hoy se deben {{ moraVencida }}.
+          Con la mora de {{ tasa(tasaEfectiva) }} diario, hoy se deben {{ moraVencida }}.
         </template>
         <template v-else>
           Antes de pagar, confirma con la empresa si cobra mora por los días de retraso y, si la
@@ -520,7 +516,27 @@ async function enviar(pagar = false) {
         Si la empresa cobra un porcentaje por cada día de atraso, como un banco, escríbelo: así
         sabrás cuánto pagar si se vence.
       </p>
-      <div class="mt-3 flex flex-col gap-1.5 sm:max-w-[240px]">
+      <label
+        v-if="moraFija !== null"
+        class="mt-3 flex cursor-pointer items-start gap-3 rounded-[10px] border p-3.5 transition-colors"
+        :class="moraActiva ? 'border-acento bg-rosa-suave' : 'border-borde bg-white'"
+      >
+        <input
+          :id="idMora"
+          v-model="moraActiva"
+          type="checkbox"
+          role="switch"
+          :aria-describedby="idAyudaMora"
+          class="mt-0.5 size-4 accent-acento"
+        />
+        <span class="text-[13px]">
+          <strong class="block"> Cobra {{ tasa(moraFija) }} diario de mora </strong>
+          <span class="text-[12px] text-secundario">
+            Es la mora de {{ proveedorElegido?.nombre }}. Desactívala si esta deuda no tiene mora.
+          </span>
+        </span>
+      </label>
+      <div v-else class="mt-3 flex flex-col gap-1.5 sm:max-w-[240px]">
         <label :for="idMora" class="text-[12px] font-bold">Mora diaria (opcional)</label>
         <div class="relative">
           <input
@@ -537,7 +553,6 @@ async function enviar(pagar = false) {
                 ? 'border-error'
                 : 'border-control hover:border-tinta'
             "
-            @input="moraEditada = true"
           />
           <span
             aria-hidden="true"
@@ -556,7 +571,9 @@ async function enviar(pagar = false) {
           errores.mora_diaria ||
           errorMora ||
           avisoMora ||
-          'Déjalo vacío si no cobra mora o no lo sabes.'
+          (moraFija !== null
+            ? 'Esta deuda se registrará sin mora.'
+            : 'Déjalo vacío si no cobra mora o no lo sabes.')
         }}
       </p>
     </section>

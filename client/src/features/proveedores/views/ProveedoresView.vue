@@ -155,7 +155,7 @@ watch(archivados, cargar)
         </span>
         <p class="mt-5 text-[18px] font-extrabold">Registra tu primer proveedor.</p>
         <p class="mt-2 max-w-[46ch] text-[13px] text-secundario">
-          Su RUC, su contacto y cómo pagarle. Desde ese momento, sus facturas se reconocen solas.
+          Su RUC, su mora y cómo pagarle. Desde ese momento, sus facturas se reconocen solas.
         </p>
       </div>
 
