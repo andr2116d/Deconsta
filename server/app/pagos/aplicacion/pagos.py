@@ -210,6 +210,8 @@ class _OperacionPagos:
         limitador: LimitadorSolicitudes,
         limite: Limite,
         zona: ZoneInfo,
+        *,
+        modo_prueba: Callable[[UUID], bool] | None = None,
     ) -> None:
         self._unidad = unidad
         self._reloj = reloj
@@ -217,6 +219,8 @@ class _OperacionPagos:
         self._limitador = limitador
         self._limite = limite
         self._zona = zona
+        # En modo prueba (app.reglas.aplicacion.modo_prueba) cualquier foto paga la cuota.
+        self._modo_prueba = modo_prueba or (lambda _gerente_id: False)
 
     def _hoy(self) -> date:
         return self._reloj().astimezone(self._zona).date()
@@ -303,8 +307,11 @@ class SubirComprobante(_OperacionPagos):
         inspector: InspectorArchivos,
         huellero: Huellero,
         cola: ColaComprobantes,
+        modo_prueba: Callable[[UUID], bool] | None = None,
     ) -> None:
-        super().__init__(unidad, reloj, publicador, limitador, limite, zona)
+        super().__init__(
+            unidad, reloj, publicador, limitador, limite, zona, modo_prueba=modo_prueba
+        )
         self._almacen = almacen
         self._inspector = inspector
         self._huellero = huellero
@@ -339,6 +346,11 @@ class SubirComprobante(_OperacionPagos):
             comprobante = self._guardar(
                 uow, sesion, gerente_id, deuda_id, cuota, contenido, tipo, nombre, examen.paginas
             )
+            if self._modo_prueba(gerente_id):
+                # En modo prueba la misma foto sirve otra vez: su huella no se repite.
+                comprobante.huella_archivo = huella_archivo(
+                    self._huellero, contenido + comprobante.id.bytes
+                )
             comprobante.proposito = proposito
             uow.comprobantes.agregar(comprobante)
         try:
@@ -461,8 +473,11 @@ class AnalizarComprobante:
             senales.append(veredicto)
         if self._modo_prueba(comprobante.gerente_id):
             senales = relajar(senales, CONSERVAR_EN_PRUEBA)
-        # La operación de una prueba no se reserva: el mismo voucher puede pagar la cuota.
-        operacion = None if mora else self._operacion(datos)
+        # La operación de una prueba no se reserva: el mismo voucher puede pagar la cuota. En modo
+        # prueba tampoco: la misma captura sirve para otra cuota.
+        operacion = (
+            None if mora or self._modo_prueba(comprobante.gerente_id) else self._operacion(datos)
+        )
         return self._concluir(comprobante_id, AnalisisComprobante(datos, tuple(senales)), operacion)
 
     def _operacion(self, datos: DatosComprobante) -> bytes | None:
@@ -784,6 +799,12 @@ OMITIDA_YAPE = Comprobacion(
     ResultadoComprobacion.AVISO,
     "Deconsta hizo el yapeo y vio la constancia, pero la revisión automática no la aceptó.",
 )
+OMITIDA_PRUEBA = Comprobacion(
+    "verificacion",
+    "Verificación del voucher",
+    ResultadoComprobacion.AVISO,
+    "Modo prueba: el pago se registró con la foto subida, sin revisar el voucher.",
+)
 OMITIDA = Comprobacion(
     "verificacion",
     "Verificación del voucher",
@@ -839,7 +860,9 @@ class RegistrarPago(_OperacionPagos):
             raise PagoInvalido(mensaje, campos={"comprobantes": mensaje})
         usuario = sesion.usuario
         gerente = usuario.rol is Rol.GERENTE
-        if omitir_verificacion and not (gerente or por_yapeo):
+        # En modo prueba cualquier foto paga la cuota completa y queda confirmada.
+        prueba = not por_yapeo and self._modo_prueba(espacio_de(sesion))
+        if omitir_verificacion and not (gerente or por_yapeo or prueba):
             raise SinPermiso()
         self._cupo(sesion)
         hoy = self._hoy()
@@ -849,7 +872,7 @@ class RegistrarPago(_OperacionPagos):
             # Con la deuda tomada, dos registros de la misma cuota van uno tras otro.
             deuda, cuota = self._cuota_por_pagar(uow, sesion, deuda_id, numero, bloquear=True)
             comprobantes = [
-                self._usable(uow, sesion, i, deuda.id, numero, omitir=omitir_verificacion)
+                self._usable(uow, sesion, i, deuda.id, numero, omitir=omitir_verificacion or prueba)
                 for i in ids
             ]
             leidos = [c.datos for c in comprobantes if c.datos]
@@ -862,7 +885,11 @@ class RegistrarPago(_OperacionPagos):
             fechas = [d.pagado_el for d in leidos if d.pagado_el and d.pagado_el <= hoy]
             pagado_el = max(fechas, default=hoy)
             debida = esperada.mora_debida(pagado_el)
-            if omitir_verificacion:
+            if prueba:
+                importe, mora = cuota.importe + debida.importe, debida.importe
+                lista = (OMITIDA_PRUEBA, *lista)
+                nivel = 0
+            elif omitir_verificacion:
                 importe, mora = self._sin_verificar(leidos, esperada, pagado_el)
                 if por_yapeo and debida.cobra and not mora:
                     # Deconsta mismo envió la cuota con la mora del día.
@@ -877,7 +904,7 @@ class RegistrarPago(_OperacionPagos):
                 mora = self._suma_la_cuota(importe, esperada, pagado_el, len(comprobantes))
                 nivel = confianza(lista)
             # La mora de un día más o uno menos cuenta como completa: no deja pendiente.
-            completa = esperada.mora_completa(importe, pagado_el)
+            completa = prueba or esperada.mora_completa(importe, pagado_el)
             pendiente = (
                 max(Decimal("0"), debida.importe - mora)
                 if debida.cobra and not completa
@@ -895,7 +922,9 @@ class RegistrarPago(_OperacionPagos):
                 comision=sum((d.comision or Decimal("0") for d in leidos), Decimal("0")),
                 lugar=leidos[0].lugar if leidos else None,
                 pagado_el=pagado_el,
-                estado=EstadoPago.CONFIRMADO if gerente or por_yapeo else EstadoPago.POR_VERIFICAR,
+                estado=EstadoPago.CONFIRMADO
+                if gerente or por_yapeo or prueba
+                else EstadoPago.POR_VERIFICAR,
                 confianza=nivel,
                 comprobaciones=lista,
                 registrado_en=self._reloj(),

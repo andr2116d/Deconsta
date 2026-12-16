@@ -7,6 +7,7 @@ import { cuandoVence } from '@/features/calendario/fechas'
 import { ACEPTAR } from '@/features/deudas/composables/useAnalisisDocumento'
 import { formatearFecha, nombresLugares, textoVencida } from '@/features/deudas/catalogo'
 import { formatearSoles } from '@/features/reglas/importes'
+import { useModoPruebaStore } from '@/features/reglas/stores/modoPrueba'
 import { tasa } from '@/features/deudas/mora'
 import PagarConYape from '@/features/yape/components/PagarConYape.vue'
 import { ErrorApi } from '@/shared/api/http'
@@ -91,13 +92,20 @@ const porPartes = computed(
     faltaCentimos.value > 0 &&
     listos.value.some((v) => v.comprobante?.senales.some((s) => s.codigo === 'PAGO_PARCIAL')),
 )
-const puedeRegistrar = computed(
-  () =>
-    listos.value.length > 0 &&
-    !trabajando.value &&
-    faltaCentimos.value === 0 &&
-    !bloqueado.value &&
-    !moraEspera.value,
+// En modo prueba cualquier foto sirve: basta con que haya terminado de subirse y revisarse.
+const modoPrueba = useModoPruebaStore()
+onMounted(() => void modoPrueba.cargar().catch(() => undefined))
+const subidos = computed(() =>
+  vouchers.filter((v) => v.etapa === 'terminado' && v.comprobante?.estado !== 'analizando'),
+)
+const puedeRegistrar = computed(() =>
+  modoPrueba.activo
+    ? subidos.value.length > 0 && !trabajando.value
+    : listos.value.length > 0 &&
+      !trabajando.value &&
+      faltaCentimos.value === 0 &&
+      !bloqueado.value &&
+      !moraEspera.value,
 )
 const sinSubir = computed(() => bloqueado.value || moraEspera.value || declarando.value !== null)
 const lleno = computed(() => vouchers.length >= MAXIMO_VOUCHERS)
@@ -189,7 +197,12 @@ async function registrar(omitir = false) {
     pago.value = await registrarPago({
       deuda_id: cuota.value.deuda_id,
       cuota: cuota.value.cuota,
-      comprobantes: (omitir ? omitibles.value : listos.value).map((v) => v.comprobante!.id),
+      comprobantes: (omitir
+        ? omitibles.value
+        : modoPrueba.activo
+          ? subidos.value
+          : listos.value
+      ).map((v) => v.comprobante!.id),
       ...(omitir ? { omitir_verificacion: true } : {}),
     })
     confirmandoOmision.value = false
@@ -232,6 +245,10 @@ onMounted(cargar)
       Sube el voucher o la captura de la operación. Revisamos que corresponda a esta cuota antes de
       registrarlo.
     </p>
+    <BaseAviso v-if="modoPrueba.activo" tono="aviso" titulo="Modo prueba" class="mb-6">
+      Cualquier foto sirve: al registrarla, la cuota queda pagada por su importe completo, sin
+      revisar el voucher.
+    </BaseAviso>
 
     <div
       v-if="carga === 'cargando'"
