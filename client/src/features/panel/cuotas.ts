@@ -26,8 +26,9 @@ export function urgencia(cuota: Pick<CuotaPanel, 'vence_el'>, hoy: string): Urge
   return dias <= SEMANA ? 'semana' : 'mes'
 }
 
-export const sumar = (cuotas: readonly Pick<CuotaPanel, 'importe'>[]) =>
-  cuotas.reduce((total, c) => total + Number(c.importe), 0)
+/** Lo que suman, con la mora de hoy de las que cobran mora diaria. */
+export const sumar = (cuotas: readonly Pick<CuotaPanel, 'importe' | 'total'>[]) =>
+  cuotas.reduce((total, c) => total + Number(c.total ?? c.importe), 0)
 
 /** Los grupos que tienen cuotas, en orden de urgencia. */
 export function agrupar(cuotas: readonly CuotaPanel[], hoy: string): GrupoCuotas[] {
