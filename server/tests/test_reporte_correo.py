@@ -1,5 +1,8 @@
-"""El reporte del mes por correo: va al gerente o a las direcciones que elija, con el PDF adjunto,
+"""El reporte del mes por correo: va a quien lo envía (gerente o asistente) o a las direcciones que
+elija, con el PDF adjunto,
 a lo más a cinco a la vez y con un límite de envíos; si el SMTP falla, lo dice sin perder nada."""
+
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -115,7 +118,19 @@ def test_limita_los_envios_por_hora(crear_cliente, equipo: Equipo) -> None:  # t
     assert codigos == [200, 200, 429]
 
 
-def test_solo_el_gerente_lo_envia(cliente: TestClient, equipo: Equipo, gerente: TestClient) -> None:
+def test_la_asistente_lo_envia_a_su_correo_y_otro_mes(
+    cliente: TestClient, equipo: Equipo, gerente: TestClient
+) -> None:
+    recibidos = buzon(cliente)
     asistente = sesion(cliente, equipo.asistente)
-    respuesta = asistente.post(ruta(), json={})
-    assert (respuesta.status_code, respuesta.json()["code"]) == (403, "SIN_PERMISO")
+    anterior = (hoy().replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
+
+    respuesta = asistente.post(CORREO.format(mes=anterior), json={})
+
+    assert respuesta.status_code == 200, respuesta.json()
+    [correo] = recibidos.enviados
+    # Sin direcciones, va al correo de quien lo envía: la asistente, no el gerente.
+    propio = asistente.get("/api/v1/cuenta").json()["correo"]
+    assert correo.para == (propio,)
+    # El resto del reporte sigue siendo solo del gerente.
+    assert asistente.get(f"/api/v1/reportes/mensual/{anterior}").status_code == 403

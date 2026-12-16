@@ -12,7 +12,7 @@ async function montar() {
   const cuenta = useCuentaStore()
   cuenta.cuenta = { id: '1', correo: 'valentina@ejemplo.pe' } as Cuenta
   const dialogo = mount(DialogoEnviarReporte, {
-    props: { abierto: false, mes: '2026-12', nombreMes: 'Diciembre' },
+    props: { abierto: false, mes: '2026-12' },
     attachTo: document.body,
   })
   await dialogo.setProps({ abierto: true })
@@ -50,7 +50,26 @@ describe('DialogoEnviarReporte', () => {
     })
     expect(dialogo.emitted('enviado')?.[0]).toEqual([
       ['valentina@ejemplo.pe', 'contadora@estudio.pe'],
+      '2026-12',
     ])
+  })
+
+  it('deja elegir otro mes', async () => {
+    const api = vi.fn<typeof fetch>(() =>
+      Promise.resolve(respuesta(200, { enviado_a: ['valentina@ejemplo.pe'] })),
+    )
+    vi.stubGlobal('fetch', api)
+    const dialogo = await montar()
+    const opciones = dialogo.findAll('select option').map((o) => o.attributes('value'))
+    expect(opciones).toContain('2026-12')
+    const anterior = opciones.find((m) => m !== '2026-12')!
+
+    await dialogo.find('select').setValue(anterior)
+    await dialogo.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(api.mock.calls[0]![0]).toBe(`/api/v1/reportes/mensual/${anterior}/correo`)
+    expect(dialogo.emitted('enviado')?.[0]?.[1]).toBe(anterior)
   })
 
   it('no envía sin destinatarios y explica un correo mal escrito', async () => {
