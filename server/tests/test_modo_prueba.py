@@ -21,7 +21,7 @@ from tests.test_bcp import BcpFalso, Tiempo, transferir
 from tests.test_categorias import sesion
 from tests.test_documentos import LEIDO, dobles
 from tests.test_documentos import subir as subir_documento
-from tests.test_pagos import comprobante, voucher
+from tests.test_pagos import comprobante, pagar, voucher
 from tests.test_registro_simple import SIN_FOTO
 from tests.test_tarjeta_verificada import TARJETA
 from tests.test_yape import (
@@ -207,3 +207,27 @@ def test_el_bcp_sin_origen_ni_clave_usa_la_clave_del_servicio() -> None:
 
     assert bcp.enviado
     assert bcp.clave == CLAVE_BCP
+
+
+def test_en_prueba_cualquier_foto_paga_la_cuota_completa(
+    cliente: TestClient, equipo: Equipo
+) -> None:
+    sesion(cliente, equipo.gerente).put(MODO, json={"activo": True})
+    asistente = sesion(cliente, equipo.asistente)
+    primera = asistente.post(DEUDAS, json=SIN_FOTO).json()["deuda"]
+    segunda = asistente.post(DEUDAS, json={**SIN_FOTO, "concepto": "Tóner de la impresora"}).json()[
+        "deuda"
+    ]
+
+    # Una foto que no se puede leer, y la misma foto para las dos deudas.
+    dobles(cliente).lector.texto = "~~ ::"
+    pagos = []
+    for deuda in (primera, segunda):
+        subido = comprobante(asistente, deuda["id"], 601)
+        assert subido["estado"] in {"ilegible", "listo", "rechazado"}, subido
+        respuesta = pagar(asistente, deuda["id"], subido["id"])
+        assert respuesta.status_code == 201, respuesta.json()
+        pagos.append(respuesta.json())
+
+    assert [(p["estado"], p["importe"]) for p in pagos] == [("confirmado", "250.00")] * 2
+    assert asistente.get("/api/v1/pagos/por-pagar").json()["cuotas"] == []
