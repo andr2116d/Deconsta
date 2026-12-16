@@ -111,10 +111,15 @@ const cubreTodo = computed(() => enPrueba.value && subidos.value.length > 0)
 const cubiertoCentimos = computed(() =>
   cubreTodo.value ? totalHoyCentimos.value : sumaCentimos.value,
 )
-const faltaMostrada = computed(() => (cubreTodo.value ? 0 : faltaCentimos.value))
-const objetivoMostrado = computed(() =>
-  cubreTodo.value ? totalHoyCentimos.value : cuotaCentimos.value,
+// Lo que falta se cuenta contra lo que se debe hoy: la cuota con su mora del día.
+const faltaMostrada = computed(() =>
+  cubreTodo.value
+    ? 0
+    : moraHoyCentimos.value
+      ? Math.max(0, totalHoyCentimos.value - cubiertoCentimos.value)
+      : faltaCentimos.value,
 )
+const objetivoMostrado = computed(() => totalHoyCentimos.value || cuotaCentimos.value)
 const puedeRegistrar = computed(() =>
   enPrueba.value
     ? subidos.value.length > 0 && !trabajando.value
@@ -569,9 +574,7 @@ onMounted(cargar)
             {{
               rol === 'gerente'
                 ? 'Quedará confirmado a tu nombre.'
-                : cubreTodo
-                  ? 'Quedará registrado como pagado.'
-                  : 'Tu gerente recibirá un aviso para verificar el pago.'
+                : 'Quedará registrado como pagado.'
             }}
           </p>
         </div>
