@@ -182,30 +182,12 @@ describe('PanelView', () => {
     expect(vista.text()).toContain('Descargar PDF')
   })
 
-  it('filtra la lista por vencimiento y dice cuánto suma cada grupo', async () => {
+  it('lista solo lo que falta pagar, sin tarjetas de cifras ni filtros', async () => {
     iniciarSesion('gerente')
     simularApi(RESUMEN)
     const vista = await montar()
 
-    const filtro = (nombre: string) =>
-      vista
-        .get('[role="group"][aria-label="Filtrar por vencimiento"]')
-        .findAll('button')
-        .find((b) => b.text().startsWith(nombre))!
-    expect(plano(filtro('Vencidas').text())).toContain('S/ 182.40')
-    expect(plano(filtro('Por vencer').text())).toContain('S/ 95.50')
-
-    await filtro('Vencidas').trigger('click')
-    expect(filtro('Vencidas').attributes('aria-pressed')).toBe('true')
-    expect(vista.findAll('tbody tr').map((f) => f.text())).toEqual([
-      expect.stringContaining('Cable'),
-    ])
-
-    await filtro('Vencen hoy').trigger('click')
-    expect(vista.find('tbody').exists()).toBe(false)
-    expect(vista.text()).toContain('Hoy no vence ninguna deuda.')
-    const todas = vista.findAll('button').find((b) => b.text() === 'Ver todas')!
-    await todas.trigger('click')
+    expect(vista.find('[aria-label="Filtrar por vencimiento"]').exists()).toBe(false)
     expect(vista.findAll('tbody tr')).toHaveLength(2)
   })
 

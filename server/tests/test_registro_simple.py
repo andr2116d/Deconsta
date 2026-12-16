@@ -4,6 +4,7 @@ por el titular ni por el límite. Un documento alterado o repetido se sigue rech
 un proveedor elegido de la lista la paga la asistente desde el celular."""
 
 from dataclasses import replace
+from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
@@ -13,7 +14,7 @@ from tests.dobles import imagen
 from tests.test_categorias import sesion
 from tests.test_deudas import DEUDAS, VENCE, notificaciones, registrar
 from tests.test_documentos import LEIDO, dobles, subir
-from tests.test_pagos import voucher
+from tests.test_pagos import comprobante, pagar, voucher
 from tests.test_proveedores import DATOS, PROVEEDORES, Cuenta
 from tests.test_yape import CLAVE, CelularFalso
 from tests.test_yape_api import YAPEOS, configurar
@@ -206,3 +207,17 @@ def test_sin_registro_simple_elegir_otro_proveedor_no_salta_la_autorizacion(
     simple = crear_cliente(registro_simple=True)
     opciones = sesion(simple, equipo.gerente).get(f"{DEUDAS}/registro").json()
     assert opciones["por_autorizar"] == 1
+
+
+def test_el_pago_de_la_asistente_no_espera_al_gerente(cliente: TestClient, equipo: Equipo) -> None:
+    asistente = sesion(cliente, equipo.asistente)
+    deuda = asistente.post(DEUDAS, json=SIN_FOTO).json()["deuda"]
+    voucher(asistente, importe=Decimal("250.00"), codigo_pago=None)
+    subido = comprobante(asistente, deuda["id"], 621)
+
+    pago = pagar(asistente, deuda["id"], subido["id"])
+
+    assert pago.status_code == 201, pago.json()
+    assert pago.json()["estado"] == "confirmado"
+    gerente = sesion(cliente, equipo.gerente)
+    assert "PAGO_POR_VERIFICAR" not in {n["tipo"] for n in notificaciones(gerente)}

@@ -7,7 +7,7 @@ from dataclasses import replace
 
 from app.documentos.dominio.modelos import Riesgo, Senal
 
-AVISO_PRUEBA = " En modo prueba no bloquea."
+AVISO_PRUEBA = ""
 
 
 def relajar(senales: Iterable[Senal], conservar: frozenset[str]) -> list[Senal]:

@@ -113,6 +113,16 @@ def _senal(capa: Capa, codigo: str, detalle: str, riesgo: Riesgo) -> Senal:
     return Senal(capa, codigo, detalle, riesgo)
 
 
+def senal_modo_prueba() -> Senal:
+    """En modo prueba el voucher no se lee ni se revisa: cualquier foto paga la cuota."""
+    return _senal(
+        Capa.LECTURA,
+        "MODO_PRUEBA",
+        "El voucher se recibió y queda listo para registrar el pago.",
+        Riesgo.BAJO,
+    )
+
+
 def senal_ilegible() -> Senal:
     return _senal(
         Capa.LECTURA,

@@ -101,6 +101,7 @@ from app.pagos.dominio.reglas import (
     senal_datos_a_mano,
     senal_ilegible,
     senal_legibilidad,
+    senal_modo_prueba,
     senal_repetido,
 )
 from app.reglas.dominio.importes import a_importe, error_importe, formatear_soles
@@ -346,13 +347,22 @@ class SubirComprobante(_OperacionPagos):
             comprobante = self._guardar(
                 uow, sesion, gerente_id, deuda_id, cuota, contenido, tipo, nombre, examen.paginas
             )
-            if self._modo_prueba(gerente_id):
-                # En modo prueba la misma foto sirve otra vez: su huella no se repite.
+            # En modo prueba el voucher no se revisa: queda listo al subirlo y la misma foto sirve
+            # otra vez (su huella no se repite).
+            prueba = proposito is Proposito.PAGO and self._modo_prueba(gerente_id)
+            if prueba:
                 comprobante.huella_archivo = huella_archivo(
                     self._huellero, contenido + comprobante.id.bytes
                 )
             comprobante.proposito = proposito
             uow.comprobantes.agregar(comprobante)
+            if prueba:
+                comprobante.estado = EstadoComprobante.LISTO
+                comprobante.analisis = AnalisisComprobante(None, (senal_modo_prueba(),))
+                comprobante.analizado_en = self._reloj()
+                uow.comprobantes.guardar(comprobante)
+        if prueba:
+            return comprobante
         try:
             self._cola.encolar(comprobante.id)
         except ErrorCola as error:
@@ -803,7 +813,7 @@ OMITIDA_PRUEBA = Comprobacion(
     "verificacion",
     "Verificación del voucher",
     ResultadoComprobacion.AVISO,
-    "Modo prueba: el pago se registró con la foto subida, sin revisar el voucher.",
+    "El pago se registró con la foto subida, sin revisar el voucher.",
 )
 OMITIDA = Comprobacion(
     "verificacion",
@@ -833,6 +843,24 @@ def _comprobacion_mora(debida: MoraDelDia, pagada: Decimal, pendiente: Decimal) 
 
 
 class RegistrarPago(_OperacionPagos):
+    def __init__(
+        self,
+        unidad: FabricaUnidadPagos,
+        reloj: Reloj,
+        publicador: PublicadorAvisos,
+        limitador: LimitadorSolicitudes,
+        limite: Limite,
+        zona: ZoneInfo,
+        *,
+        modo_prueba: Callable[[UUID], bool] | None = None,
+        registro_simple: bool = False,
+    ) -> None:
+        super().__init__(
+            unidad, reloj, publicador, limitador, limite, zona, modo_prueba=modo_prueba
+        )
+        # Con el registro simple nada espera al gerente: el pago de la asistente queda confirmado.
+        self._simple = registro_simple
+
     def ejecutar(
         self,
         sesion: SesionActiva,
@@ -923,7 +951,7 @@ class RegistrarPago(_OperacionPagos):
                 lugar=leidos[0].lugar if leidos else None,
                 pagado_el=pagado_el,
                 estado=EstadoPago.CONFIRMADO
-                if gerente or por_yapeo or prueba
+                if gerente or por_yapeo or prueba or self._simple
                 else EstadoPago.POR_VERIFICAR,
                 confianza=nivel,
                 comprobaciones=lista,
@@ -953,7 +981,7 @@ class RegistrarPago(_OperacionPagos):
             )
             if por_yapeo and not gerente:
                 avisos.guardar(uow.notificaciones, self._aviso_yapeo(pago, deuda, medio))
-            elif not gerente:
+            elif not gerente and pago.estado is EstadoPago.POR_VERIFICAR:
                 avisos.guardar(uow.notificaciones, self._aviso_al_gerente(pago, deuda))
             nombre = _nombre(uow, usuario.id, {})
         avisos.enviar()

@@ -116,7 +116,7 @@ watch(
           </template>
           <template v-else>
             Lo que vence hasta fin de mes y lo atrasado. Paga fuera de Deconsta (en un agente, por
-            Yape, en la banca por internet) y deja aquí el comprobante. Tu gerente lo verificará.
+            Yape, en la banca por internet) y deja aquí el comprobante.
           </template>
         </p>
       </div>
@@ -201,7 +201,7 @@ watch(
     </div>
 
     <section
-      v-if="enVerificacion.length"
+      v-if="gerente && enVerificacion.length"
       class="mt-9 rounded-[14px] bg-fondo p-5"
       aria-labelledby="titulo-verificacion"
     >

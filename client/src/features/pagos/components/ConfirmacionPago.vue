@@ -37,13 +37,13 @@ const avisos = computed(
       tabindex="-1"
       class="text-[25px] leading-tight font-extrabold tracking-[-0.03em] focus:outline-none sm:text-[29px]"
     >
-      {{ confirmado ? 'Pago registrado y confirmado.' : 'Pago enviado a tu gerente.' }}
+      {{ confirmado ? 'Pago registrado y confirmado.' : 'Pago registrado.' }}
     </h1>
     <p class="mx-auto mt-3 max-w-[440px] text-[13px] text-secundario">
       {{
         confirmado
           ? 'La cuota quedó pagada. El comprobante queda guardado con el pago.'
-          : 'Le llegó un aviso para verificarlo: revisará los comprobantes y lo confirmará. Mientras tanto, la cuota ya no figura por pagar.'
+          : 'La cuota quedó pagada. El comprobante queda guardado con el pago.'
       }}
     </p>
 

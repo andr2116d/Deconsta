@@ -94,12 +94,34 @@ const porPartes = computed(
 )
 // En modo prueba cualquier foto sirve: basta con que haya terminado de subirse y revisarse.
 const modoPrueba = useModoPruebaStore()
-onMounted(() => void modoPrueba.cargar().catch(() => undefined))
+onMounted(() => void modoPrueba.cargar(true).catch(() => undefined))
+// También si el voucher llegó marcado por el servidor: así no depende de lo que se cargó antes.
+const enPrueba = computed(
+  () =>
+    modoPrueba.activo ||
+    vouchers.some((v) => v.comprobante?.senales.some((s) => s.codigo === 'MODO_PRUEBA')),
+)
 const subidos = computed(() =>
   vouchers.filter((v) => v.etapa === 'terminado' && v.comprobante?.estado !== 'analizando'),
 )
+// Con mora diaria, lo que se debe hoy; con una foto que no se revisa, el pago cubre todo eso.
+const moraHoyCentimos = computed(() => (moraDiaria.value ? aCentimos(cuota.value?.mora_hoy) : 0))
+const totalHoyCentimos = computed(() => cuotaCentimos.value + moraHoyCentimos.value)
+const cubreTodo = computed(() => enPrueba.value && subidos.value.length > 0)
+const cubiertoCentimos = computed(() =>
+  cubreTodo.value ? totalHoyCentimos.value : sumaCentimos.value,
+)
+// Lo que falta se cuenta contra lo que se debe hoy: la cuota con su mora del día.
+const faltaMostrada = computed(() =>
+  cubreTodo.value
+    ? 0
+    : moraHoyCentimos.value
+      ? Math.max(0, totalHoyCentimos.value - cubiertoCentimos.value)
+      : faltaCentimos.value,
+)
+const objetivoMostrado = computed(() => totalHoyCentimos.value || cuotaCentimos.value)
 const puedeRegistrar = computed(() =>
-  modoPrueba.activo
+  enPrueba.value
     ? subidos.value.length > 0 && !trabajando.value
     : listos.value.length > 0 &&
       !trabajando.value &&
@@ -197,12 +219,9 @@ async function registrar(omitir = false) {
     pago.value = await registrarPago({
       deuda_id: cuota.value.deuda_id,
       cuota: cuota.value.cuota,
-      comprobantes: (omitir
-        ? omitibles.value
-        : modoPrueba.activo
-          ? subidos.value
-          : listos.value
-      ).map((v) => v.comprobante!.id),
+      comprobantes: (omitir ? omitibles.value : enPrueba.value ? subidos.value : listos.value).map(
+        (v) => v.comprobante!.id,
+      ),
       ...(omitir ? { omitir_verificacion: true } : {}),
     })
     confirmandoOmision.value = false
@@ -245,10 +264,6 @@ onMounted(cargar)
       Sube el voucher o la captura de la operación. Revisamos que corresponda a esta cuota antes de
       registrarlo.
     </p>
-    <BaseAviso v-if="modoPrueba.activo" tono="aviso" titulo="Modo prueba" class="mb-6">
-      Cualquier foto sirve: al registrarla, la cuota queda pagada por su importe completo, sin
-      revisar el voucher.
-    </BaseAviso>
 
     <div
       v-if="carga === 'cargando'"
@@ -282,8 +297,11 @@ onMounted(cargar)
                 <template v-if="cuota.cuotas > 1">
                   Cuota {{ cuota.cuota }} de {{ cuota.cuotas }} ·
                 </template>
-                <template v-if="cuota.codigo_pago">Código {{ cuota.codigo_pago }} · </template>
-                Se paga en: {{ nombresLugares(cuota.lugares_pago) }}
+                <template v-if="cuota.codigo_pago">Código {{ cuota.codigo_pago }}</template>
+                <template v-if="cuota.codigo_pago && cuota.lugares_pago.length"> · </template>
+                <template v-if="cuota.lugares_pago.length">
+                  Se paga en: {{ nombresLugares(cuota.lugares_pago) }}
+                </template>
               </p>
             </div>
             <div class="text-right">
@@ -472,19 +490,29 @@ onMounted(cargar)
               <dt class="text-secundario">Mora aprobada</dt>
               <dd class="font-bold">+ {{ soles(moraAprobada) }}</dd>
             </div>
+            <div v-else-if="moraHoyCentimos" class="flex justify-between text-error">
+              <dt>
+                Mora de hoy ({{ cuota.mora_dias }} {{ cuota.mora_dias === 1 ? 'día' : 'días' }})
+              </dt>
+              <dd class="font-bold">+ {{ soles(moraHoyCentimos) }}</dd>
+            </div>
             <div class="flex justify-between">
               <dt class="text-secundario">
-                {{ listos.length === 1 ? '1 voucher listo' : `${listos.length} vouchers listos` }}
+                {{
+                  (cubreTodo ? subidos : listos).length === 1
+                    ? '1 voucher listo'
+                    : `${(cubreTodo ? subidos : listos).length} vouchers listos`
+                }}
               </dt>
-              <dd class="font-bold">{{ soles(sumaCentimos) }}</dd>
+              <dd class="font-bold">{{ soles(cubiertoCentimos) }}</dd>
             </div>
             <div
               class="flex justify-between border-t border-dashed border-borde pt-2"
-              :class="faltaCentimos === 0 && listos.length ? 'text-exito' : ''"
+              :class="faltaMostrada === 0 && (cubreTodo || listos.length) ? 'text-exito' : ''"
             >
-              <dt>{{ faltaCentimos < 0 ? 'Sobra' : 'Falta' }}</dt>
+              <dt>{{ faltaMostrada < 0 ? 'Sobra' : 'Falta' }}</dt>
               <dd class="font-extrabold" aria-live="polite">
-                {{ soles(Math.abs(faltaCentimos)) }}
+                {{ soles(Math.abs(faltaMostrada)) }}
               </dd>
             </div>
           </dl>
@@ -492,23 +520,30 @@ onMounted(cargar)
             class="mt-3 h-1.5 overflow-hidden rounded-full bg-fondo"
             role="progressbar"
             aria-label="Cuánto de la cuota cubren los vouchers listos"
-            :aria-valuenow="Math.min(100, Math.round((sumaCentimos / (cuotaCentimos || 1)) * 100))"
+            :aria-valuenow="
+              Math.min(100, Math.round((cubiertoCentimos / (objetivoMostrado || 1)) * 100))
+            "
             aria-valuemin="0"
             aria-valuemax="100"
           >
             <span
               class="block h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none"
-              :class="faltaCentimos < 0 ? 'bg-error' : 'bg-acento'"
-              :style="{ width: `${Math.min(100, (sumaCentimos / (cuotaCentimos || 1)) * 100)}%` }"
+              :class="faltaMostrada < 0 ? 'bg-error' : 'bg-acento'"
+              :style="{
+                width: `${Math.min(100, (cubiertoCentimos / (objetivoMostrado || 1)) * 100)}%`,
+              }"
             />
           </div>
 
-          <p v-if="porPartes" class="mt-3 rounded-lg bg-rosa p-3 text-[12px] text-ciruela">
+          <p
+            v-if="porPartes && !cubreTodo"
+            class="mt-3 rounded-lg bg-rosa p-3 text-[12px] text-ciruela"
+          >
             <strong class="block">¿El agente te lo cobró por partes?</strong>
             Sube los otros vouchers del mismo día: juntos deben sumar la cuota. Falta
             {{ soles(faltaCentimos) }}.
           </p>
-          <p v-else-if="faltaCentimos < 0" class="mt-3 text-[12px] text-error">
+          <p v-else-if="faltaMostrada < 0" class="mt-3 text-[12px] text-error">
             Los vouchers listos suman más que la cuota: quita el que no corresponde.
           </p>
 
@@ -539,7 +574,7 @@ onMounted(cargar)
             {{
               rol === 'gerente'
                 ? 'Quedará confirmado a tu nombre.'
-                : 'Tu gerente recibirá un aviso para verificar el pago.'
+                : 'Quedará registrado como pagado.'
             }}
           </p>
         </div>
