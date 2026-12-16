@@ -40,7 +40,7 @@ COLUMNAS = """
     id, gerente_id, registrada_por, documento_id, concepto, categoria_id, tipo_documento,
     lugares_pago, titular_cifrado, titular_tipo_documento, titular_documento_cifrado,
     codigo_pago_cifrado, estado, motivos_autorizacion, revision_pendiente, campos_corregidos,
-    decidida_por, decidida_en, motivo_decision, creado_en
+    decidida_por, decidida_en, motivo_decision, creado_en, proveedor_id
 """
 # El pago que cuenta para una cuota: el que espera verificación o el confirmado.
 PAGO_VIGENTE = "pago.estado IN ('por_verificar', 'confirmado')"
@@ -119,6 +119,7 @@ class RepositorioDeudasSql:
                     decidida_por=fila.decidida_por,
                     decidida_en=fila.decidida_en,
                     motivo_decision=fila.motivo_decision,
+                    proveedor_id=fila.proveedor_id,
                 )
             )
         return deudas
@@ -129,7 +130,7 @@ class RepositorioDeudasSql:
             " :registrada_por, :documento_id, :concepto, :categoria_id, :tipo_documento,"
             " :lugares_pago, :titular, :titular_tipo_documento, :titular_documento, :codigo_pago,"
             " :estado, :motivos, :revision_pendiente, :corregidos, NULL, NULL, NULL, :creado_en,"
-            " :importe, :vence_el)"
+            " :proveedor_id, :importe, :vence_el)"
         ).bindparams(
             bindparam("lugares_pago", type_=ARRAY(TEXT)),
             bindparam("motivos", type_=ARRAY(TEXT)),
@@ -161,6 +162,7 @@ class RepositorioDeudasSql:
                         "revision_pendiente": deuda.revision_pendiente,
                         "corregidos": list(deuda.campos_corregidos),
                         "creado_en": deuda.creado_en,
+                        "proveedor_id": deuda.proveedor_id,
                         "importe": deuda.importe,
                         "vence_el": deuda.vence_el,
                     },
@@ -180,12 +182,14 @@ class RepositorioDeudasSql:
                         for c in deuda.cuotas
                     ],
                 )
-                self._conexion.execute(
-                    text(
-                        "UPDATE documento_deuda SET deuda_id = :deuda_id WHERE id = :documento_id"
-                    ),
-                    {"deuda_id": deuda.id, "documento_id": deuda.documento_id},
-                )
+                if deuda.documento_id is not None:
+                    self._conexion.execute(
+                        text(
+                            "UPDATE documento_deuda SET deuda_id = :deuda_id"
+                            " WHERE id = :documento_id"
+                        ),
+                        {"deuda_id": deuda.id, "documento_id": deuda.documento_id},
+                    )
         except IntegrityError as error:
             diagnostico = getattr(error.orig, "diag", None)
             if getattr(diagnostico, "constraint_name", None) in DOCUMENTO_REPETIDO:

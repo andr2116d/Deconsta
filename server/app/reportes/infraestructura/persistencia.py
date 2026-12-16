@@ -48,9 +48,9 @@ class RepositorioReportesSql:
                 "SELECT c.deuda_id, d.concepto, cat.nombre AS categoria, c.numero AS cuota,"
                 " (SELECT count(*) FROM cuota_deuda t WHERE t.deuda_id = d.id) AS cuotas,"
                 " c.importe, c.vence_el, p.estado AS pago, p.pagado_el, p.registrado_por,"
-                " doc.id AS documento_id, doc.analisis_cifrado"
+                " doc.id AS documento_id, doc.analisis_cifrado, d.proveedor_id"
                 " FROM cuota_deuda c JOIN deuda d ON d.id = c.deuda_id"
-                " JOIN documento_deuda doc ON doc.id = d.documento_id"
+                " LEFT JOIN documento_deuda doc ON doc.id = d.documento_id"
                 " LEFT JOIN categoria cat ON cat.id = d.categoria_id"
                 # Una cuota tiene a lo más un pago vigente: los devueltos no cuentan.
                 " LEFT JOIN LATERAL (SELECT pago.estado, pago.pagado_el, pago.registrado_por"
