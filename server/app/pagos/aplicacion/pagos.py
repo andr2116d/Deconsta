@@ -101,6 +101,7 @@ from app.pagos.dominio.reglas import (
     senal_datos_a_mano,
     senal_ilegible,
     senal_legibilidad,
+    senal_modo_prueba,
     senal_repetido,
 )
 from app.reglas.dominio.importes import a_importe, error_importe, formatear_soles
@@ -346,13 +347,22 @@ class SubirComprobante(_OperacionPagos):
             comprobante = self._guardar(
                 uow, sesion, gerente_id, deuda_id, cuota, contenido, tipo, nombre, examen.paginas
             )
-            if self._modo_prueba(gerente_id):
-                # En modo prueba la misma foto sirve otra vez: su huella no se repite.
+            # En modo prueba el voucher no se revisa: queda listo al subirlo y la misma foto sirve
+            # otra vez (su huella no se repite).
+            prueba = proposito is Proposito.PAGO and self._modo_prueba(gerente_id)
+            if prueba:
                 comprobante.huella_archivo = huella_archivo(
                     self._huellero, contenido + comprobante.id.bytes
                 )
             comprobante.proposito = proposito
             uow.comprobantes.agregar(comprobante)
+            if prueba:
+                comprobante.estado = EstadoComprobante.LISTO
+                comprobante.analisis = AnalisisComprobante(None, (senal_modo_prueba(),))
+                comprobante.analizado_en = self._reloj()
+                uow.comprobantes.guardar(comprobante)
+        if prueba:
+            return comprobante
         try:
             self._cola.encolar(comprobante.id)
         except ErrorCola as error:
