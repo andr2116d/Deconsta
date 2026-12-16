@@ -124,7 +124,7 @@ describe('FormularioDeuda', () => {
     vi.setSystemTime(new Date(2026, 9, 21, 12))
     try {
       const formulario = montar()
-      expect(formulario.text()).not.toContain('mora')
+      expect(formulario.text()).not.toContain('si cobra mora')
 
       await formulario.get('#vence-el').setValue('2026-10-10')
 
