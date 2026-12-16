@@ -49,6 +49,10 @@ class CuotaReporte:
     pagado_el: date | None = None
     pagado_por: UUID | None = None
     entidad: Entidad | None = None
+    # Lo pagado de mora con la cuota (dentro del pago, aparte de `importe`) y lo que falta de la
+    # mora diaria.
+    mora: Decimal = Decimal("0")
+    mora_pendiente: Decimal = Decimal("0")
 
 
 @dataclass(frozen=True)
@@ -63,10 +67,19 @@ class ResumenMes:
     vencido: Decimal = Decimal("0")
     cuotas: int = 0
     cuotas_pagadas: int = 0
+    # Lo pagado de más por pagar tarde y lo que falta de esa mora: plata perdida por el atraso.
+    mora: Decimal = Decimal("0")
+    mora_pendiente: Decimal = Decimal("0")
 
     @classmethod
     def de(cls, mes: date, cuotas: list[CuotaReporte]) -> "ResumenMes":
-        return cls(mes, **_cifras(cuotas))
+        cero = Decimal("0")
+        return cls(
+            mes,
+            **_cifras(cuotas),
+            mora=sum((c.mora for c in cuotas), cero),
+            mora_pendiente=sum((c.mora_pendiente for c in cuotas), cero),
+        )
 
 
 class _Cifras(TypedDict):

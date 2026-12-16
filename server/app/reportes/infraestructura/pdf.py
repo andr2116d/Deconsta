@@ -443,6 +443,11 @@ def _frase(reporte: ReporteMes) -> Paragraph:
             f" Además siguen sin pagarse {fuerte(soles(_suma(reporte.atrasadas)))} de meses"
             " anteriores."
         )
+    if r.mora:
+        texto += f" Por pagar tarde se pagaron {fuerte(soles(r.mora))} de mora"
+        texto += f" y faltan {fuerte(soles(r.mora_pendiente))}." if r.mora_pendiente else "."
+    elif r.mora_pendiente:
+        texto += f" Falta pagar {fuerte(soles(r.mora_pendiente))} de mora por pagar tarde."
     return Paragraph(texto, _estilo("frase", fontSize=13, leading=19))
 
 

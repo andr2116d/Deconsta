@@ -98,7 +98,9 @@ def test_las_opciones_del_registro_traen_los_proveedores_activos(
     opciones = asistente.get(f"{DEUDAS}/registro").json()
 
     assert opciones["simple"] is True
-    assert opciones["proveedores"] == [{"id": proveedor_id, "nombre": "Hidrandina"}]
+    assert opciones["proveedores"] == [
+        {"id": proveedor_id, "nombre": "Hidrandina", "mora_diaria": None}
+    ]
 
 
 def test_el_proveedor_debe_ser_uno_activo_del_espacio(cliente: TestClient, equipo: Equipo) -> None:
