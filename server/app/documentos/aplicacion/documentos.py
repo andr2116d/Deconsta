@@ -10,6 +10,7 @@ demás asistentes, que ven esa deuda. Cualquier otro responde igual que uno inex
 
 import hashlib
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
@@ -272,6 +273,7 @@ class AnalizarDocumento(_OperacionDocumentos):
         lector: LectorTexto,
         revisor: RevisorIa,
         huellero: Huellero,
+        modo_prueba: Callable[[UUID], bool] | None = None,
     ) -> None:
         super().__init__(unidad, reloj, publicador)
         self._almacen = almacen
@@ -279,6 +281,8 @@ class AnalizarDocumento(_OperacionDocumentos):
         self._lector = lector
         self._revisor = revisor
         self._huellero = huellero
+        # En modo prueba un documento inventado se registra: como al gerente, solo se advierte.
+        self._modo_prueba = modo_prueba or (lambda _gerente_id: False)
 
     def ejecutar(self, documento_id: UUID) -> EstadoDocumento | None:
         with self._unidad() as uow:
@@ -288,6 +292,8 @@ class AnalizarDocumento(_OperacionDocumentos):
             cuenta = uow.cuentas.rol_y_gerente(documento.subido_por)
             categorias = uow.documentos.categorias(documento.gerente_id)
         rol = cuenta[0] if cuenta else Rol.ASISTENTE
+        if self._modo_prueba(documento.gerente_id):
+            rol = Rol.GERENTE
         contenido = self._almacen.leer(documento.clave_objeto)
         tipo = documento.tipo_archivo
         senales: list[Senal] = evaluar_metadatos(

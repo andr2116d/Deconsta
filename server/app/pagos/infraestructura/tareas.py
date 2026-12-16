@@ -20,6 +20,8 @@ from app.documentos.infraestructura.tareas import componentes
 from app.pagos.aplicacion.pagos import AnalizarComprobante, MarcarComprobanteFallido
 from app.pagos.infraestructura.cola_celery import TAREA_ANALIZAR_COMPROBANTE
 from app.pagos.infraestructura.persistencia import UnidadPagosSql
+from app.reglas.aplicacion.modo_prueba import en_prueba
+from app.reglas.infraestructura.modo_prueba import ModoPruebaSql
 from app.workers.celery_app import celery_app
 
 logger = logging.getLogger(__name__)
@@ -44,6 +46,7 @@ def _analizar() -> AnalizarComprobante:
         lector=c.lector,
         revisor=c.revisor_comprobantes,
         huellero=c.cifrador,
+        modo_prueba=en_prueba(ModoPruebaSql(c.motor)),
     )
 
 
