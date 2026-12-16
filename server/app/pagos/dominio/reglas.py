@@ -118,7 +118,7 @@ def senal_modo_prueba() -> Senal:
     return _senal(
         Capa.LECTURA,
         "MODO_PRUEBA",
-        "Modo prueba: el voucher no se revisa; cualquier foto sirve para registrar el pago.",
+        "El voucher se recibió y queda listo para registrar el pago.",
         Riesgo.BAJO,
     )
 

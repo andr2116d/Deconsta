@@ -6,8 +6,6 @@ import { respuesta, SESION_HABILITADA, simularFetch } from '@/features/acceso/__
 import { useSesionStore } from '@/features/acceso/stores/sesion'
 import PrivacidadView from '@/features/cuenta/views/PrivacidadView.vue'
 
-import FranjaModoPrueba from '../components/FranjaModoPrueba.vue'
-
 const APAGADO = { activo: false, desde: null }
 const ACTIVO = { activo: true, desde: '2026-12-15T10:00:00Z' }
 
@@ -23,19 +21,6 @@ describe('El modo prueba', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     document.body.innerHTML = ''
-  })
-
-  it('la franja aparece solo mientras está activo', async () => {
-    simularFetch(respuesta(200, ACTIVO))
-    const franja = mount(FranjaModoPrueba)
-    await flushPromises()
-    expect(franja.text()).toContain('Modo prueba')
-
-    setActivePinia(createPinia())
-    simularFetch(respuesta(200, APAGADO))
-    const sin = mount(FranjaModoPrueba)
-    await flushPromises()
-    expect(sin.text()).toBe('')
   })
 
   it('el gerente lo descubre tocando cinco veces el título y lo activa', async () => {

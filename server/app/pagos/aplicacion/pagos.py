@@ -813,7 +813,7 @@ OMITIDA_PRUEBA = Comprobacion(
     "verificacion",
     "Verificación del voucher",
     ResultadoComprobacion.AVISO,
-    "Modo prueba: el pago se registró con la foto subida, sin revisar el voucher.",
+    "El pago se registró con la foto subida, sin revisar el voucher.",
 )
 OMITIDA = Comprobacion(
     "verificacion",

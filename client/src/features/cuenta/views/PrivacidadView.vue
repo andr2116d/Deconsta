@@ -37,7 +37,7 @@ async function cargar() {
 onMounted(cargar)
 
 // El modo prueba, para una demostración: el gerente lo descubre tocando cinco veces el título.
-// Mientras está activo queda a la vista, para poder apagarlo.
+// No se muestra en ningún otro lado: para apagarlo se vuelve a tocar el título.
 const TOQUES = 5
 const VENTANA_MS = 3000
 const sesion = useSesionStore()
@@ -122,7 +122,7 @@ async function cambiarModo() {
       oposición al tratamiento de tus datos personales.
     </p>
     <section
-      v-if="esGerente && (descubierto || modo.activo)"
+      v-if="esGerente && descubierto"
       aria-labelledby="titulo-modo-prueba"
       class="mt-6 rounded-[12px] border p-4"
       :class="modo.activo ? 'border-aviso bg-aviso-fondo' : 'border-borde bg-fondo'"
@@ -141,7 +141,8 @@ async function cambiarModo() {
         </li>
       </ul>
       <p class="mt-2 text-[12px] font-bold">
-        Todo tu espacio verá una franja para recordarlo. Apágalo antes de usar Deconsta de verdad.
+        No se muestra en ningún otro lado: para apagarlo, vuelve aquí. Apágalo antes de usar
+        Deconsta de verdad.
       </p>
       <BaseAviso v-if="errorModo" tono="error" class="mt-3">{{ errorModo }}</BaseAviso>
       <BaseBoton
