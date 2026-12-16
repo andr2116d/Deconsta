@@ -12,6 +12,7 @@ import BaseBoton from '@/shared/components/BaseBoton.vue'
 import BaseIcono from '@/shared/components/BaseIcono.vue'
 
 import { consultarMes, consultarSerie } from '../api/reportes'
+import AccionesReporte from '../components/AccionesReporte.vue'
 import GraficoEntidades from '../components/GraficoEntidades.vue'
 import GraficoMensual from '../components/GraficoMensual.vue'
 import { ESTADOS_CUOTA, OTRAS, avance, claveEntidad, nombreEntidad } from '../formato'
@@ -25,6 +26,11 @@ import type { ReporteMes, SerieMensual } from '../types'
 const route = useRoute()
 const router = useRouter()
 const sesion = useSesionStore()
+
+function sesionTerminada() {
+  sesion.olvidar()
+  void router.replace({ name: 'inicio-sesion' })
+}
 
 const serie = ref<SerieMensual | null>(null)
 const cargando = ref(false)
@@ -163,13 +169,21 @@ onMounted(cargar)
           </p>
         </div>
       </div>
-      <p
-        v-if="rango"
-        class="inline-flex items-center gap-2 self-start rounded-full bg-white px-3.5 py-2 text-[12px] font-bold text-secundario ring-1 ring-borde sm:self-auto"
-      >
-        <BaseIcono nombre="calendario" class="size-4 text-acento" />
-        Últimos 12 meses: {{ rango.toLowerCase() }}
-      </p>
+      <div class="flex flex-col items-start gap-2 sm:items-end">
+        <AccionesReporte
+          v-if="actual"
+          :mes="actual"
+          solo-correo
+          @sesion-terminada="sesionTerminada"
+        />
+        <p
+          v-if="rango"
+          class="inline-flex items-center gap-2 self-start rounded-full bg-white px-3.5 py-2 text-[12px] font-bold text-secundario ring-1 ring-borde sm:self-auto"
+        >
+          <BaseIcono nombre="calendario" class="size-4 text-acento" />
+          Últimos 12 meses: {{ rango.toLowerCase() }}
+        </p>
+      </div>
     </header>
 
     <div v-if="fallo && !serie" class="flex flex-col items-start gap-3">

@@ -1,6 +1,7 @@
-"""Enviar el reporte de un mes por correo, con su PDF adjunto: al gerente y, si lo pide, a otras
-personas (su contador, por ejemplo). Va a lo más a MAXIMO_DESTINATARIOS direcciones y con un límite
-de envíos por hora, para que nadie lo use como envío masivo."""
+"""Enviar el reporte de un mes por correo, con su PDF adjunto: a quien lo envía (el gerente o una
+asistente, desde su jornada) y, si lo pide, a otras personas (su contador, por ejemplo). Va a lo
+más a MAXIMO_DESTINATARIOS direcciones y con un límite de envíos por hora, para que nadie lo use
+como envío masivo."""
 
 from collections.abc import Callable
 from decimal import Decimal
@@ -109,7 +110,8 @@ class EnviarReporteMes:
     def ejecutar(
         self, sesion: SesionActiva, texto_mes: str, para: list[str], nota: str | None
     ) -> list[str]:
-        """Envía el reporte y devuelve a quiénes. Sin direcciones, va al correo del gerente."""
+        """Envía el reporte del espacio y devuelve a quiénes. Sin direcciones, va al correo de
+        quien lo envía."""
         with self._unidad() as uow:
             ficha = uow.cuentas.ficha(sesion.usuario.id)
         propio = ficha.datos.correo if ficha else None
