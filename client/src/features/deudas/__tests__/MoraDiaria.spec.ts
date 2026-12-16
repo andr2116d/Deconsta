@@ -52,21 +52,39 @@ describe('La mora diaria', () => {
     expect(moraPorDia('250', '1')).toBe(2.5)
   })
 
-  it('el proveedor la propone, se explica y se envía con la deuda', async () => {
-    const fetch = simularFetch(respuesta(201, { deuda: {}, avisos: [] }))
+  it('la mora del proveedor se aplica sola y solo se puede desactivar', async () => {
+    const fetch = simularFetch(
+      respuesta(201, { deuda: {}, avisos: [] }),
+      respuesta(201, { deuda: {}, avisos: [] }),
+    )
     const formulario = montar()
     await campo(formulario, 'Concepto').setValue('Luz del local')
     await campo(formulario, 'Importe').setValue('250')
     await campo(formulario, 'Vence el').setValue('2026-12-30')
 
     await campo(formulario, 'Proveedor').setValue('p1')
-    expect((campo(formulario, 'Mora diaria').element as HTMLInputElement).value).toBe('1')
+    expect(formulario.text()).toContain('Cobra 1 % diario de mora')
     expect(formulario.text()).toContain('Cada día de atraso suma S/ 2.50')
-    expect(formulario.text()).toContain('La propone Hidrandina')
+    // No hay porcentaje que escribir: solo el interruptor.
+    expect(formulario.findAll('label').some((l) => l.text().startsWith('Mora diaria'))).toBe(false)
+    await formulario.get('form').trigger('submit')
+    await flushPromises()
+    expect(JSON.parse(fetch.mock.calls[0]![1]!.body as string).mora_diaria).toBe('1')
 
-    // Un proveedor sin mora la deja vacía.
+    await formulario.get('input[role="switch"]').setValue(false)
+    expect(formulario.text()).toContain('Esta deuda se registrará sin mora.')
+    await formulario.get('form').trigger('submit')
+    await flushPromises()
+    expect(JSON.parse(fetch.mock.calls[1]![1]!.body as string).mora_diaria).toBeNull()
+  })
+
+  it('sin mora del proveedor se escribe a mano', async () => {
+    const fetch = simularFetch(respuesta(201, { deuda: {}, avisos: [] }))
+    const formulario = montar()
+    await campo(formulario, 'Concepto').setValue('Agua')
+    await campo(formulario, 'Importe').setValue('80')
+    await campo(formulario, 'Vence el').setValue('2026-12-30')
     await campo(formulario, 'Proveedor').setValue('p2')
-    expect((campo(formulario, 'Mora diaria').element as HTMLInputElement).value).toBe('')
 
     await campo(formulario, 'Mora diaria').setValue('0.5')
     await formulario.get('form').trigger('submit')
