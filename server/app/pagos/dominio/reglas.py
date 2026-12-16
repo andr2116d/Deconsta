@@ -262,7 +262,8 @@ def _contraste(
                 Riesgo.MEDIO,
             )
         )
-    if datos.lugar and datos.lugar not in esperada.lugares:
+    # Sin lugares marcados (registro simple), cualquier lugar sirve.
+    if datos.lugar and esperada.lugares and datos.lugar not in esperada.lugares:
         senales.append(
             _senal(
                 Capa.IA,

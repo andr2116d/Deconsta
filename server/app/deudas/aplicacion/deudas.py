@@ -32,11 +32,17 @@ from app.deudas.dominio.puertos import FabricaUnidadDeudas, UnidadDeudas
 from app.deudas.dominio.registro import (
     CuotaEnviada,
     DatosDeuda,
+    Resultado,
     campos_corregidos,
     evaluar_registro,
 )
 from app.documentos.dominio.errores import DocumentoNoEncontrado, RegistroBloqueado
-from app.documentos.dominio.modelos import Documento, EstadoDocumento, TipoDocumento
+from app.documentos.dominio.modelos import (
+    DatosLeidos,
+    Documento,
+    EstadoDocumento,
+    TipoDocumento,
+)
 from app.notificaciones.aplicacion.notificaciones import Avisos
 from app.notificaciones.dominio.modelos import (
     Notificacion,
@@ -44,6 +50,7 @@ from app.notificaciones.dominio.modelos import (
     nueva_notificacion,
 )
 from app.notificaciones.dominio.puertos import PublicadorAvisos
+from app.proveedores.dominio.modelos import ProveedorDetectado
 from app.proveedores.dominio.puertos import BuscadorProveedores
 from app.reglas.aplicacion.reglas import identidades
 from app.reglas.dominio.importes import formatear_soles
@@ -79,7 +86,8 @@ def _recortar(texto: str, largo: int) -> str:
 
 @dataclass(frozen=True)
 class NuevaDeuda:
-    documento_id: UUID
+    # Sin documento en el registro simple: la deuda se registra sin foto.
+    documento_id: UUID | None
     concepto: str
     lugares_pago: list[str]
     cuotas: list[CuotaEnviada]
@@ -88,6 +96,8 @@ class NuevaDeuda:
     titular_tipo_documento: str | None = None
     titular_numero_documento: str | None = None
     codigo_pago: str | None = None
+    # El proveedor a quien se le debe, elegido de la lista; si no, se reconoce por el RUC leído.
+    proveedor_id: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -173,9 +183,13 @@ class RegistrarDeuda(_OperacionDeudas):
         zona: ZoneInfo,
         *,
         proveedores: BuscadorProveedores | None = None,
+        registro_simple: bool = False,
     ) -> None:
         super().__init__(unidad, reloj, publicador, limitador, limite, zona)
         self._proveedores = proveedores
+        # La foto es opcional, los lugares de pago también y nada espera autorización: ni por el
+        # titular ni por el límite. Lo demás (documento alterado o repetido) se sigue revisando.
+        self._simple = registro_simple
 
     def ejecutar(self, sesion: SesionActiva, nueva: NuevaDeuda) -> DeudaRegistrada:
         usuario = sesion.usuario
@@ -190,45 +204,54 @@ class RegistrarDeuda(_OperacionDeudas):
             titular_numero_documento=nueva.titular_numero_documento,
             codigo_pago=nueva.codigo_pago,
             hoy=self._hoy(),
+            lugares_obligatorios=not self._simple,
         )
+        if nueva.documento_id is None and not self._simple:
+            mensaje = "Sube el documento de la deuda."
+            raise DeudaInvalida(mensaje, campos={"documento_id": mensaje})
         avisos = Avisos(self._publicador)
         with self._unidad() as uow:
             # Una tras otra por cuenta: el bloqueo y el documento se comprueban sin carreras.
             uow.cuentas.bloquear_cuenta(usuario.id)
             if usuario.rol is Rol.ASISTENTE and (bloqueo := uow.bloqueos.vigente(usuario.id)):
                 raise RegistroBloqueado(bloqueo.bloqueado_en)
-            documento = self._documento(uow, sesion, gerente_id, nueva.documento_id)
+            documento = (
+                self._documento(uow, sesion, gerente_id, nueva.documento_id)
+                if nueva.documento_id is not None
+                else None
+            )
             if nueva.categoria_id is not None:
                 categoria = uow.categorias.por_id(gerente_id, nueva.categoria_id)
                 if categoria is None or categoria.archivada:
                     raise CategoriaNoDisponible()
             regla = uow.reglas.regla(gerente_id)
-            leidos = documento.analisis.datos if documento.analisis else None
+            analisis = documento.analisis if documento else None
+            leidos = analisis.datos if analisis else None
             corregidos = campos_corregidos(datos, leidos)
-            # Un proveedor activo del espacio cuyo RUC es el del emisor que se leyó.
-            proveedor = (
-                self._proveedores.detectar(gerente_id, leidos.emisor_ruc)
-                if self._proveedores and leidos
-                else None
-            )
-            resultado = evaluar_registro(
-                registra=usuario.rol,
-                datos=datos,
-                analisis=documento.analisis,
-                limite=regla.limite_importe if regla else None,
-                identidades=identidades(uow, gerente_id),
-                corregidos=corregidos,
-                proveedor_registrado=proveedor is not None,
+            proveedor = self._proveedor(gerente_id, nueva.proveedor_id, leidos)
+            resultado = (
+                Resultado((), ())
+                if self._simple
+                else evaluar_registro(
+                    registra=usuario.rol,
+                    datos=datos,
+                    analisis=analisis,
+                    limite=regla.limite_importe if regla else None,
+                    identidades=identidades(uow, gerente_id),
+                    corregidos=corregidos,
+                    proveedor_registrado=proveedor is not None,
+                )
             )
             asistente = usuario.rol is Rol.ASISTENTE
             deuda = Deuda(
                 id=uuid4(),
                 gerente_id=gerente_id,
                 registrada_por=usuario.id,
-                documento_id=documento.id,
+                documento_id=documento.id if documento else None,
                 concepto=datos.concepto,
                 categoria_id=nueva.categoria_id,
-                tipo_documento=documento.tipo_documento or TipoDocumento.OTRO,
+                tipo_documento=(documento.tipo_documento if documento else None)
+                or TipoDocumento.OTRO,
                 cuotas=datos.cuotas,
                 lugares_pago=datos.lugares_pago,
                 titular_nombre=datos.titular_nombre,
@@ -237,8 +260,9 @@ class RegistrarDeuda(_OperacionDeudas):
                 estado=EstadoDeuda.POR_AUTORIZAR if resultado.motivos else EstadoDeuda.REGISTRADA,
                 creado_en=self._reloj(),
                 motivos=resultado.motivos,
-                revision_pendiente=asistente and not resultado.motivos,
+                revision_pendiente=asistente and not resultado.motivos and not self._simple,
                 campos_corregidos=corregidos,
+                proveedor_id=proveedor.id if proveedor else None,
             )
             uow.deudas.agregar(deuda)
             self._auditar(
@@ -255,6 +279,21 @@ class RegistrarDeuda(_OperacionDeudas):
                 avisos.guardar(uow.notificaciones, self._aviso_al_gerente(deuda, self._hoy()))
         avisos.enviar()
         return DeudaRegistrada(deuda, resultado.avisos)
+
+    def _proveedor(
+        self, gerente_id: UUID, elegido: UUID | None, leidos: DatosLeidos | None
+    ) -> ProveedorDetectado | None:
+        """El proveedor elegido de la lista (debe estar activo en el espacio) o, si no se eligió,
+        el activo cuyo RUC es el del emisor que se leyó."""
+        if self._proveedores is None:
+            return None
+        if elegido is not None:
+            proveedor = self._proveedores.por_id(gerente_id, elegido)
+            if proveedor is None:
+                mensaje = "Elige un proveedor activo de tu lista."
+                raise DeudaInvalida(campos={"proveedor_id": mensaje})
+            return proveedor
+        return self._proveedores.detectar(gerente_id, leidos.emisor_ruc) if leidos else None
 
     @staticmethod
     def _documento(
@@ -308,6 +347,25 @@ class RegistrarDeuda(_OperacionDeudas):
         )
 
 
+@dataclass(frozen=True)
+class OpcionesRegistro:
+    """Cómo se registra una deuda en este espacio: si el registro es simple (foto opcional, lo
+    mínimo y sin autorización) y a qué proveedores activos se les puede deber."""
+
+    simple: bool
+    proveedores: list[ProveedorDetectado]
+
+
+class ConsultarOpcionesRegistro:
+    def __init__(self, proveedores: BuscadorProveedores | None, registro_simple: bool) -> None:
+        self._proveedores = proveedores
+        self._simple = registro_simple
+
+    def ejecutar(self, sesion: SesionActiva) -> OpcionesRegistro:
+        activos = self._proveedores.activos(espacio_de(sesion)) if self._proveedores else []
+        return OpcionesRegistro(self._simple, activos)
+
+
 class ListarDeudas(_OperacionDeudas):
     def ejecutar(self, sesion: SesionActiva, *, solo_pendientes: bool) -> list[DeudaConDetalle]:
         """Las del espacio, las registre quien las registre. Solo el gerente filtra sus
@@ -338,7 +396,7 @@ class ConsultarDeuda(_OperacionDeudas):
     def ejecutar(self, sesion: SesionActiva, deuda_id: UUID) -> DeudaConDetalle:
         with self._unidad() as uow:
             deuda = self._deuda(uow, sesion, deuda_id)
-            documento = uow.documentos.por_id(deuda.documento_id)
+            documento = uow.documentos.por_id(deuda.documento_id) if deuda.documento_id else None
             return DeudaConDetalle(
                 deuda, documento, _nombre(uow, deuda.registrada_por, {}), self._hoy()
             )

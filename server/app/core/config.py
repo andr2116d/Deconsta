@@ -72,6 +72,11 @@ class Settings(BaseSettings):
     limite_envio_reportes: int = Field(default=10, ge=1)
     ventana_envio_reportes_segundos: int = Field(default=3600, ge=1)
 
+    # Registro simple de deudas: la foto es opcional, el formulario pide lo mínimo (concepto,
+    # importe, vencimiento, proveedor y categoría) y nada espera autorización del gerente: ni por
+    # el titular ni por el límite de importe. Apagado (REGISTRO_SIMPLE=false) vuelve todo lo
+    # anterior, que sigue en el código: lugares de pago, titular, código y la autorización.
+    registro_simple: bool = True
     # Pagar con Yape (solo en local): Deconsta maneja la app de Yape del celular del gerente,
     # conectado por ADB a esta PC. Apagado, el botón no aparece. La clave de Yape la configura el
     # gerente en Deconsta. YAPE_SERIAL elige el celular si hay más de uno (adb devices).

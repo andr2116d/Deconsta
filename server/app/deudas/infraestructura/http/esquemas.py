@@ -20,7 +20,10 @@ class CuotaEntrada(Entrada):
 
 
 class DeudaEntrada(Entrada):
-    documento_id: UUID
+    # Sin documento en el registro simple (sin foto).
+    documento_id: UUID | None = None
+    # El proveedor a quien se le debe, elegido de la lista.
+    proveedor_id: UUID | None = None
     # Los topes son holgados: el dominio da el mensaje preciso de cada regla.
     concepto: str = Field("", max_length=200, validate_default=True)
     categoria_id: UUID | None = None
@@ -50,7 +53,22 @@ class DeudaEntrada(Entrada):
             titular_tipo_documento=self.titular_tipo_documento,
             titular_numero_documento=self.titular_numero_documento,
             codigo_pago=self.codigo_pago,
+            proveedor_id=self.proveedor_id,
         )
+
+
+class ProveedorOpcion(BaseModel):
+    id: UUID
+    nombre: str
+
+
+class OpcionesRegistroSalida(BaseModel):
+    # Registro simple: la foto es opcional, se pide lo mínimo y nada espera autorización.
+    simple: bool
+    # Si se puede pagar desde el celular de pagos: con él, «Registrar y pagar».
+    pago_celular: bool
+    # Los proveedores activos del espacio, para elegir a quién se le debe.
+    proveedores: list[ProveedorOpcion]
 
 
 class MotivoObligatorioEntrada(Entrada):
@@ -72,7 +90,9 @@ class RegistradaPor(BaseModel):
 
 class DeudaSalida(BaseModel):
     id: UUID
-    documento_id: UUID
+    # null si se registró sin foto.
+    documento_id: UUID | None
+    proveedor_id: UUID | None
     concepto: str
     categoria_id: UUID | None
     tipo_documento: TipoDocumento
@@ -103,6 +123,7 @@ class DeudaSalida(BaseModel):
         return cls(
             id=deuda.id,
             documento_id=deuda.documento_id,
+            proveedor_id=deuda.proveedor_id,
             concepto=deuda.concepto,
             categoria_id=deuda.categoria_id,
             tipo_documento=deuda.tipo_documento,
