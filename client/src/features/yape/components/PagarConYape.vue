@@ -126,6 +126,16 @@ async function esperarRevision(id: string) {
   }
 }
 
+async function mostrarCaptura() {
+  if (!yapeo.value) return
+  try {
+    const archivo = await descargarCaptura(yapeo.value.id)
+    if (vigente) vista.value = URL.createObjectURL(archivo)
+  } catch {
+    // Se puede descargar con su botón.
+  }
+}
+
 async function mostrarComprobante(id: string) {
   try {
     const archivo = await descargarComprobante(id)
@@ -144,7 +154,7 @@ async function registrar() {
   try {
     pago.value = await registrarPagoYapeo(actual.id)
     etapa.value = 'pagado'
-    await mostrarComprobante(actual.comprobante_id)
+    if (!vista.value) await mostrarComprobante(actual.comprobante_id)
   } catch (causa) {
     etapa.value = 'verificando'
     error.value = mensajeDe(causa)
@@ -173,7 +183,13 @@ async function pagar() {
       }
       return
     }
-    if (fallo.value || !final.comprobante_id) return
+    if (fallo.value || !final.comprobante_id) {
+      // El pago se hizo pero la constancia no se subió: se muestra igual la captura.
+      if (final.captura) void mostrarCaptura()
+      return
+    }
+    // La captura se ve apenas termina el pago, mientras se registra.
+    void mostrarComprobante(final.comprobante_id)
     etapa.value = 'verificando'
     await esperarRevision(final.comprobante_id)
     await registrar()
@@ -330,13 +346,17 @@ onBeforeUnmount(() => {
               <dd class="font-bold">{{ operacion }}</dd>
             </div>
           </dl>
+        </template>
+        <figure v-if="vista" class="mt-4">
           <img
-            v-if="vista"
             :src="vista"
             alt="Constancia del pago"
-            class="mx-auto mt-4 max-h-[420px] rounded-lg border border-borde"
+            class="mx-auto max-h-[420px] rounded-lg border border-borde"
           />
-        </template>
+          <figcaption class="mt-1.5 text-center text-[11px] text-secundario">
+            Constancia del pago: queda guardada como voucher.
+          </figcaption>
+        </figure>
 
         <BaseAviso v-for="aviso in yapeo?.avisos ?? []" :key="aviso" tono="aviso" class="mt-4">
           {{ aviso }}

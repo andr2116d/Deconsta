@@ -11,6 +11,7 @@ rechaza no se reintenta, para no bloquear la cuenta.
 
 import io
 import logging
+import re
 import time
 from collections.abc import Callable
 from decimal import Decimal
@@ -67,6 +68,8 @@ class PantallaYape(Pantalla):
         return self.texto("¡Yapeaste!") is not None
 
 
+# Si el celular no dice cuánto mide la barra de notificaciones: una proporción de la pantalla.
+BARRA_ARRIBA = 0.045
 # Veces que se escribe el número del proveedor si Yape no lo toma completo.
 INTENTOS_NUMERO = 3
 
@@ -291,11 +294,27 @@ class CelularAdb(Android[PantallaYape]):
                 en_duda=True,
             ) from error
 
+    def _barras(self) -> tuple[int, int | None]:
+        """Dónde terminan la barra de notificaciones (arriba) y empiezan los botones del sistema
+        (abajo), según el celular. Si no lo dice, se usa una proporción de la pantalla."""
+        try:
+            salida = self._shell("dumpsys", "window")
+        except FalloCelular:
+            return 0, None
+        texto = salida.decode(errors="ignore") if isinstance(salida, bytes) else str(salida)
+        arriba = re.search(r"type=statusBars frame=\[0,0\]\[\d+,(\d+)\]", texto)
+        abajo = re.search(r"type=navigationBars frame=\[0,(\d+)\]", texto)
+        return (
+            int(arriba.group(1)) if arriba else -1,
+            int(abajo.group(1)) if abajo else None,
+        )
+
     def _constancia(self, destinatario: str | None) -> Constancia:
         # La constancia aparece con una animación: se espera a que se asiente antes de capturarla.
         self._pausa(1.5)
         try:
             pantalla = self._pantalla()
+            barras = self._barras()
             imagen = self._adb("exec-out", "screencap", "-p")
         except FalloCelular as error:
             raise FalloCelular(
@@ -310,7 +329,7 @@ class CelularAdb(Android[PantallaYape]):
             None,
         )
         constancia = Constancia(
-            imagen=_recortar(imagen, corte),
+            imagen=_recortar(imagen, corte, barras),
             destinatario=_destinatario_constancia(pantalla) or destinatario,
             importe=importe,
         )
@@ -344,15 +363,22 @@ def _destinatario_constancia(pantalla: PantallaYape) -> str | None:
     return None
 
 
-def _recortar(png: bytes, hasta: int | None) -> bytes:
-    """Sin la publicidad que Yape pone debajo de la constancia."""
-    if not hasta:
-        return png
+def _recortar(png: bytes, hasta: int | None, barras: tuple[int, int | None] = (0, None)) -> bytes:
+    """Solo la constancia: sin la barra de notificaciones de arriba, sin los botones del sistema
+    de abajo y sin la publicidad que Yape pone debajo. Si el celular no dijo dónde están las
+    barras (-1 arriba), se usa una proporción de la pantalla."""
     try:
         with Image.open(io.BytesIO(png)) as imagen:
-            alto = min(imagen.height, max(hasta - 24, imagen.height // 3))
+            arriba, abajo = barras
+            if arriba < 0:
+                arriba = round(imagen.height * BARRA_ARRIBA)
+            fondo = imagen.height if abajo is None else min(abajo, imagen.height)
+            if hasta:
+                fondo = min(fondo, max(hasta - 24, imagen.height // 3))
+            if arriba <= 0 and fondo >= imagen.height:
+                return png
             salida = io.BytesIO()
-            imagen.crop((0, 0, imagen.width, alto)).save(salida, format="PNG")
+            imagen.crop((0, max(0, arriba), imagen.width, fondo)).save(salida, format="PNG")
             return salida.getvalue()
     except OSError:
         logger.warning("No se pudo recortar la constancia de Yape; se usa entera.")

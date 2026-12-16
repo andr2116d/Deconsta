@@ -127,6 +127,16 @@ export const SECCIONES: readonly Seccion[] = [
     vista: () => import('@/features/calendario/views/CalendarioView.vue'),
   },
   {
+    nombre: 'pagadas',
+    ruta: 'pagadas',
+    etiqueta: 'Pagadas',
+    descripcion: 'Las deudas pagadas con el voucher o la constancia de cada pago.',
+    icono: 'check',
+    ubicacion: 'pestana',
+    roles: ['gerente', 'asistente'],
+    vista: () => import('@/features/pagos/views/PagadasView.vue'),
+  },
+  {
     nombre: 'historial',
     ruta: 'historial',
     etiqueta: 'Historial',
