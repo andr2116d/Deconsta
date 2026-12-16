@@ -21,7 +21,7 @@ class YapeNoDisponible(ErrorYape):
 
 class YapeSinConfigurar(ErrorYape):
     codigo = "YAPE_SIN_CONFIGURAR"
-    mensaje = "Tu gerente aún no registró su Yape con su clave en su billetera digital."
+    mensaje = "Tu gerente aún no configuró sus medios de pago para pagar a este proveedor."
 
 
 class DatosBilleteraInvalidos(ErrorYape):
@@ -50,16 +50,15 @@ class YapeoSinPago(ErrorYape):
 class SinDestinoYape(ErrorYape):
     codigo = "SIN_DESTINO_YAPE"
     mensaje = (
-        "Esta deuda no la cobra un proveedor registrado con Yape, Plin o una cuenta del BCP en "
-        "soles."
+        "Esta deuda no se puede pagar desde aquí: no la cobra un proveedor con sus datos de pago."
     )
 
 
 class CuentaPropia(ErrorYape):
     codigo = "CUENTA_PROPIA"
     mensaje = (
-        "La cuenta del proveedor es la misma cuenta del BCP de tu gerente: no se transfiere a sí "
-        "misma. Revisa la cuenta registrada del proveedor."
+        "La cuenta del proveedor es la misma de tu gerente: no se paga a sí misma. Revisa los "
+        "datos de pago del proveedor."
     )
 
 

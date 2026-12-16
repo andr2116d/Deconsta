@@ -99,6 +99,28 @@ def en_hilo(tarea: Callable[[], None]) -> None:
 LIMITE_BILLETERA = Decimal("10")
 
 
+# Lo que ve quien paga cuando el pago se detiene por un motivo del pago: genérico, sin el medio.
+SIN_ENVIO = "El pago no se pudo completar. No se envió dinero: inténtalo otra vez en un momento."
+DESTINO_INVALIDO = (
+    "No se pudo pagar a los datos de pago del proveedor. No se envió dinero: revisa sus datos."
+)
+MENSAJES_VISIBLES = {
+    "SALDO_INSUFICIENTE": "No hay saldo suficiente para este pago. No se envió dinero.",
+    "LIMITE_EXCEDIDO": "El pago supera el límite permitido. No se envió dinero.",
+    "SUPERA_LIMITE_YAPE": "El pago supera el límite permitido. No se envió dinero.",
+    "CLAVE_RECHAZADA": (
+        "No se aceptó la clave configurada. No se envió dinero: pídele a tu gerente que la revise."
+    ),
+    "TITULAR_NO_COINCIDE": DESTINO_INVALIDO,
+    "CUENTA_DESTINO_INVALIDA": DESTINO_INVALIDO,
+    "NUMERO_NO_ENCONTRADO": DESTINO_INVALIDO,
+    "NUMERO_SIN_YAPE": DESTINO_INVALIDO,
+    "SIN_ENTIDAD_DESTINO": DESTINO_INVALIDO,
+    "ORIGEN_NO_COINCIDE": "No se pudo usar la cuenta de origen. No se envió dinero.",
+    "PLIN_CON_COMISION": "El pago tenía una comisión y se detuvo. No se envió dinero.",
+}
+
+
 class Yapeos:
     """Todos los casos de uso comparten el registro de yapeos y el candado del celular."""
 
@@ -423,9 +445,7 @@ class Yapeos:
             clave_plin = self._billeteras.clave(gerente_id, "plin")
             celular_plin = self._celular_plin
             if clave_plin is None or celular_plin is None:
-                raise YapeSinConfigurar(
-                    "Tu gerente aún no registró su Plin con su clave en su billetera digital."
-                )
+                raise YapeSinConfigurar()
             pin = clave_yape or ""
             return lambda avance: celular_plin.plinear(
                 destino.numero, destino.importe, "Plin", clave_plin, pin, avance
@@ -441,8 +461,8 @@ class Yapeos:
         """Lo que ve quien paga: el motivo del banco si es del pago (saldo, titular…); si no, lo
         que pasó con el dinero, sin detalles de cómo se hace el pago."""
         if error is not None and error.codigo in MOTIVOS_VISIBLES:
-            return error.mensaje
-        app = {"bcp": "el BCP", "plin": "BBVA"}.get(yapeo.destino.billetera, "Yape")
+            # El motivo, pero sin nombrar el banco, la app ni datos del destino.
+            return MENSAJES_VISIBLES.get(error.codigo, SIN_ENVIO)
         if yapeo.envio is Envio.SI:
             return (
                 "El pago se realizó, pero no pudimos obtener su constancia. Pídesela a tu gerente "
@@ -451,7 +471,7 @@ class Yapeos:
         if yapeo.envio is Envio.EN_DUDA:
             return (
                 "No pudimos confirmar si el pago se realizó. Pídele a tu gerente que revise sus "
-                f"movimientos en {app} antes de volver a pagar esta cuota."
+                "movimientos antes de volver a pagar esta cuota."
             )
         return (
             "El servicio de pagos no pudo completar el pago. No se envió dinero: inténtalo otra "
@@ -486,10 +506,7 @@ class Yapeos:
         celular_bcp = self._celular_bcp
         elegido = self._origen_bcp(gerente_id)
         if celular_bcp is None or elegido is None:
-            raise YapeSinConfigurar(
-                "Tu gerente aún no registró en Medios de pago su cuenta del BCP en soles, o una "
-                "tarjeta verificada, con su clave de internet."
-            )
+            raise YapeSinConfigurar()
         origen, clave = elegido
         if origen and origen == destino.numero:
             raise CuentaPropia()

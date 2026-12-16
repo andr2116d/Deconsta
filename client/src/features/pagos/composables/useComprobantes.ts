@@ -29,6 +29,9 @@ const espera = (ms: number) => new Promise((resolver) => setTimeout(resolver, ms
 const aCentimos = (importe: string | null | undefined) =>
   Math.round(Number.parseFloat(importe ?? '0') * 100)
 
+const sinLeerEnPrueba = (comprobante: Comprobante) =>
+  !comprobante.lectura && comprobante.senales.some((s) => s.codigo === 'MODO_PRUEBA')
+
 function errorDe(causa: unknown): ErrorApi {
   return causa instanceof ErrorApi
     ? causa
@@ -56,7 +59,7 @@ export function useComprobantes(
       await espera(INTERVALO_MS)
       const voucher = buscar(clave)
       if (!voucher || !vigentes.has(clave)) return
-      voucher.demorado = Date.now() - inicio >= DEMORA_MS
+      voucher.demorado = voucher.etapa !== 'terminado' && Date.now() - inicio >= DEMORA_MS
       try {
         voucher.comprobante = await consultarComprobante(id)
       } catch (causa) {
@@ -67,11 +70,14 @@ export function useComprobantes(
       }
       if (voucher.comprobante.estado !== 'analizando') {
         voucher.etapa = 'terminado'
-        return
+        voucher.demorado = false
+        // En modo prueba queda listo al subirlo y su lectura llega después: se sigue consultando
+        // para mostrarla, sin bloquear nada.
+        if (!sinLeerEnPrueba(voucher.comprobante)) return
       }
     }
     const voucher = buscar(clave)
-    if (voucher && vigentes.has(clave)) {
+    if (voucher && vigentes.has(clave) && voucher.etapa !== 'terminado') {
       voucher.etapa = 'error'
       voucher.error = new ErrorApi(0, {
         code: 'ANALISIS_DEMORADO',
@@ -104,7 +110,10 @@ export function useComprobantes(
       if (!vigentes.has(clave)) return
       voucher.comprobante = subido
       voucher.etapa = subido.estado === 'analizando' ? 'analizando' : 'terminado'
-      if (subido.estado === 'analizando') await esperarAnalisis(clave, subido.id)
+      // También el de modo prueba: ya está listo, pero su lectura llega después.
+      if (subido.estado === 'analizando' || sinLeerEnPrueba(subido)) {
+        await esperarAnalisis(clave, subido.id)
+      }
     } catch (causa) {
       if (!vigentes.has(clave)) return
       voucher.etapa = 'error'
