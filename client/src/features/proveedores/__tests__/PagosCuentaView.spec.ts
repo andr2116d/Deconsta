@@ -2,6 +2,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { useModoPruebaStore } from '@/features/reglas/stores/modoPrueba'
+
 import PagosCuentaView from '../views/PagosCuentaView.vue'
 import type { TarjetaGuardada } from '../types'
 
@@ -80,6 +82,29 @@ describe('PagosCuentaView: la tarjeta', () => {
     await flushPromises()
     expect(envoltorio.text()).toContain('Verificamos que la tarjeta está a tu nombre')
     expect(envoltorio.text()).toContain('Verificada a tu nombre')
+  })
+
+  it('en modo prueba no pide la clave de internet', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(() => new Promise(() => {})),
+    )
+    useModoPruebaStore().activo = true
+    api.consultarTarjeta.mockResolvedValue({ tarjeta: null })
+    api.registrarTarjeta.mockResolvedValue({ tarjeta: { ...VERIFICADA, verificada: false } })
+    const envoltorio = await montar()
+
+    expect(envoltorio.text()).not.toContain('Clave de internet')
+    expect(envoltorio.text()).toContain('no se pide tu clave de internet')
+    const campos = envoltorio.findAll('form input')
+    await campos[0]!.setValue('4111 1111 1111 4455')
+    await campos[1]!.setValue('1230')
+    await campos[2]!.setValue('123')
+    await envoltorio.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(api.registrarTarjeta).toHaveBeenCalledWith(expect.objectContaining({ clave: '' }))
+    vi.unstubAllGlobals()
   })
 
   it('si no es suya lo dice en el número y limpia la clave', async () => {

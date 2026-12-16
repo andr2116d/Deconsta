@@ -10,10 +10,14 @@ from fastapi.testclient import TestClient
 
 from app.acceso.dominio.modelos import Rol
 from app.deudas.dominio.modelos import LugarPago
+from app.yape.dominio.errores import YapeSinConfigurar
 from app.yape.dominio.modelos import Envio, Paso, TitularBilletera
+from app.yape.infraestructura.bcp import CelularBcp
 from tests.conftest import Equipo, FabricaCliente
 from tests.dobles import imagen
-from tests.test_bcp import BcpFalso, transferir
+from tests.test_bcp import CLAVE as CLAVE_BCP
+from tests.test_bcp import CUENTA as CUENTA_BCP
+from tests.test_bcp import BcpFalso, Tiempo, transferir
 from tests.test_categorias import sesion
 from tests.test_documentos import LEIDO, dobles
 from tests.test_documentos import subir as subir_documento
@@ -144,3 +148,62 @@ def test_en_prueba_los_medios_del_gerente_se_guardan_sin_verificar() -> None:
 
 
 DEUDAS = "/api/v1/deudas"
+
+
+def test_en_prueba_con_solo_la_tarjeta_se_transfiere_con_la_clave_del_servicio() -> None:
+    bcp = CelularBcpFalso()
+    casos = armar(
+        destinos=Destinos(billetera=None, cuenta_bcp=True),
+        celular_bcp=bcp,
+        cuentas=CuentasFalsas(tarjeta_=True),
+    )
+    casos.billeteras.guardadas[GERENTE_ID] = {}
+    assert not casos.yapeos.configurado(sesion_yape(), "bcp")
+
+    casos.yapeos._modo_prueba = lambda _gerente_id: True
+    casos.yapeos.iniciar(sesion_yape(), DEUDA, 1)
+    casos.pendientes.pop()()
+
+    # Sin origen ni claves: el BCP propone la cuenta y el servicio pone su clave.
+    assert bcp.origenes == [""]
+    assert bcp.transferencias[0][2:] == ("", "")
+
+
+def test_en_prueba_con_solo_la_tarjeta_se_yapea_con_la_clave_del_servicio() -> None:
+    casos = armar(cuentas=CuentasFalsas(tarjeta_=True))
+    casos.billeteras.guardadas[GERENTE_ID] = {}
+    with pytest.raises(YapeSinConfigurar):
+        casos.yapeos.iniciar(sesion_yape(), DEUDA, 1)
+
+    casos.yapeos._modo_prueba = lambda _gerente_id: True
+    yapeo = casos.yapeos.iniciar(sesion_yape(), DEUDA, 1)
+    casos.pendientes.pop()()
+
+    assert yapeo.envio is Envio.SI
+    assert casos.celular.claves == [""]
+
+
+@pytest.mark.parametrize(("importe", "medio"), [("50.00", "bcp"), ("10.00", "yape")])
+def test_con_cuenta_y_billetera_mas_de_diez_soles_van_por_transferencia(
+    importe: str, medio: str
+) -> None:
+    casos = armar(
+        destinos=Destinos(billetera="yape", cuenta_bcp=True, importe=Decimal(importe)),
+        celular_bcp=CelularBcpFalso(),
+        cuentas=CuentasFalsas(cuenta_bcp(), "654321"),
+    )
+
+    assert casos.yapeos.destino(sesion_yape(), DEUDA, None).billetera == medio
+
+
+def test_el_bcp_sin_origen_ni_clave_usa_la_clave_del_servicio() -> None:
+    bcp = BcpFalso(origen="19100000000123")
+    tiempo = Tiempo()
+    celular = CelularBcp(
+        ejecutor=bcp, pausa=tiempo.pausa, reloj=tiempo.reloj, pin_respaldo=CLAVE_BCP
+    )
+
+    celular.transferir(CUENTA_BCP, Decimal("1.00"), (), "", "", "", lambda _paso: None)
+
+    assert bcp.enviado
+    assert bcp.clave == CLAVE_BCP
