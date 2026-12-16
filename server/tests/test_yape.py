@@ -888,7 +888,8 @@ def test_sin_plin_del_gerente_no_se_paga_a_un_proveedor_con_plin() -> None:
     assert not casos.yapeos.configurado(sesion(), "plin")
     with pytest.raises(YapeSinConfigurar) as error:
         casos.yapeos.iniciar(sesion(), DEUDA, 1)
-    assert "Plin" in error.value.mensaje
+    # Genérico: nunca nombra el medio.
+    assert "configuró sus medios de pago" in error.value.mensaje
 
 
 def test_un_proveedor_con_cuenta_bcp_se_paga_por_transferencia_desde_la_cuenta_del_gerente() -> (
@@ -953,7 +954,7 @@ def test_sin_cuenta_bcp_con_clave_no_se_transfiere() -> None:
         assert not casos.yapeos.configurado(sesion(), "bcp")
         with pytest.raises(YapeSinConfigurar) as error:
             casos.yapeos.iniciar(sesion(), DEUDA, 1)
-        assert "BCP" in error.value.mensaje
+        assert "configuró sus medios de pago" in error.value.mensaje
 
 
 def test_no_se_transfiere_a_la_misma_cuenta_del_gerente() -> None:
@@ -1285,13 +1286,13 @@ def test_el_plin_se_verifica_con_el_pin_de_yape() -> None:
             FalloCelular("ENVIO_EN_DUDA", "Tocamos «Yapear» y no salió.", en_duda=True),
             Paso.CONSTANCIA,
             Envio.EN_DUDA,
-            "Pídele a tu gerente que revise sus movimientos en Yape",
+            "Pídele a tu gerente que revise sus movimientos antes",
         ),
         (
             FalloCelular("SALDO_INSUFICIENTE", "No hay saldo para este pago: no se envió nada."),
             Paso.IMPORTE,
             Envio.NO,
-            "No hay saldo para este pago",
+            "No hay saldo suficiente para este pago",
         ),
     ],
 )

@@ -190,7 +190,7 @@ def test_la_asistente_yapea_al_proveedor_y_el_pago_queda_confirmado(
     assert (otra_vez.status_code, otra_vez.json()["code"]) == (409, "CUOTA_YA_PAGADA")
     gerente = sesion(cliente, equipo.gerente)
     assert not gerente.get(PAGOS, params={"estado": "por_verificar"}).json()
-    [aviso] = [n for n in notificaciones(gerente) if n["titulo"] == "Tu asistente pagó con Yape"]
+    [aviso] = [n for n in notificaciones(gerente) if n["titulo"] == "Tu asistente pagó una deuda"]
     assert "182.40" in aviso["cuerpo"]
 
 
@@ -237,7 +237,7 @@ def test_la_asistente_paga_por_transferencia_bcp_a_un_proveedor_que_solo_tiene_c
     assert pago.status_code == 201, pago.json()
     gerente_sesion = sesion(cliente, equipo.gerente)
     avisos = [n["titulo"] for n in notificaciones(gerente_sesion)]
-    assert "Tu asistente pagó con transferencia BCP" in avisos
+    assert "Tu asistente pagó una deuda" in avisos
 
 
 def test_sin_proveedor_con_yape_no_hay_destino(
