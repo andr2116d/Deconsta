@@ -52,7 +52,7 @@ COLUMNAS_COMPROBANTE = """
 """
 COLUMNAS_PAGO = """
     id, gerente_id, deuda_id, cuota, registrado_por, importe, comision, lugar_pago, pagado_el,
-    estado, confianza, comprobaciones, registrado_en, mora
+    estado, confianza, comprobaciones, registrado_en, mora, mora_pendiente
 """
 COLUMNAS_MORA = """
     id, gerente_id, deuda_id, cuota, declarada_por, importe, prueba_id, nota, estado, confianza,
@@ -289,7 +289,7 @@ class RepositorioPagosSql:
         sentencia = text(
             f"INSERT INTO pago ({COLUMNAS_PAGO}) VALUES (:id, :gerente_id, :deuda_id, :cuota,"
             " :registrado_por, :importe, :comision, :lugar_pago, :pagado_el, :estado, :confianza,"
-            " :comprobaciones, :registrado_en, :mora)"
+            " :comprobaciones, :registrado_en, :mora, :mora_pendiente)"
         ).bindparams(bindparam("comprobaciones", type_=JSONB))
         try:
             with self._conexion.begin_nested():
@@ -310,6 +310,7 @@ class RepositorioPagosSql:
                         "comprobaciones": _comprobaciones(pago.comprobaciones),
                         "registrado_en": pago.registrado_en,
                         "mora": pago.mora,
+                        "mora_pendiente": pago.mora_pendiente,
                     },
                 )
         except IntegrityError as error:
@@ -343,6 +344,7 @@ class RepositorioPagosSql:
                 registrado_en=fila.registrado_en,
                 comprobantes=tuple(fila.comprobantes),
                 mora=fila.mora,
+                mora_pendiente=fila.mora_pendiente,
                 decidido_por=fila.decidido_por,
                 decidido_en=fila.decidido_en,
                 motivo_decision=fila.motivo_decision,
@@ -354,6 +356,23 @@ class RepositorioPagosSql:
         cerrojo = " FOR UPDATE" if bloquear else ""
         pagos = self._pagos("id = :id", {"id": pago_id}, cerrojo)
         return pagos[0] if pagos else None
+
+    def completar_mora(self, pago: Pago) -> None:
+        """Lo pagado después por la mora que faltaba: importe, mora y lo que sigue pendiente."""
+        self._conexion.execute(
+            text(
+                "UPDATE pago SET importe = :importe, mora = :mora,"
+                " mora_pendiente = :mora_pendiente, comprobaciones = :comprobaciones"
+                " WHERE id = :id"
+            ).bindparams(bindparam("comprobaciones", type_=JSONB)),
+            {
+                "id": pago.id,
+                "importe": pago.importe,
+                "mora": pago.mora,
+                "mora_pendiente": pago.mora_pendiente,
+                "comprobaciones": _comprobaciones(pago.comprobaciones),
+            },
+        )
 
     def guardar(self, pago: Pago) -> None:
         self._conexion.execute(

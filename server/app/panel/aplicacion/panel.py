@@ -47,22 +47,31 @@ class ConsultarPanel:
                 pendientes = sorted(
                     panel.pendientes(gerente_id), key=lambda p: (p.vence_el, p.desde)
                 )
-                lista = panel.proximas(gerente_id, CUOTAS_PANEL, hasta)
+                lista = panel.proximas(gerente_id, CUOTAS_PANEL, hasta, hoy)
                 mes = panel.cifras_mes(gerente_id, hoy.replace(day=1), hasta, hoy)
                 resumen = PanelGerente(
-                    por_pagar, cuotas, vencidas, pagado, pagos, pendientes, lista, mes
+                    por_pagar,
+                    cuotas,
+                    vencidas,
+                    pagado,
+                    pagos,
+                    pendientes,
+                    lista,
+                    mes,
+                    panel.moras_pendientes(gerente_id),
                 )
                 ids = {p.por for p in pendientes} | {c.pedido_a for c in lista if c.pedido_a}
                 jornada = None
             else:
                 _, cuotas, _ = panel.por_pagar(gerente_id, hoy, hasta)
-                lista = panel.proximas(gerente_id, CUOTAS_PANEL, hasta)
+                lista = panel.proximas(gerente_id, CUOTAS_PANEL, hasta, hoy)
                 jornada = PanelAsistente(
                     cuotas,
                     panel.devueltas(gerente_id),
                     panel.en_espera_de(usuario.id),
                     lista,
                     panel.limite(gerente_id),
+                    panel.moras_pendientes(gerente_id),
                 )
                 ids = {gerente_id} | {c.pedido_a for c in lista if c.pedido_a}
                 resumen = None

@@ -158,15 +158,19 @@ def test_la_asistente_yapea_al_proveedor_y_el_pago_queda_confirmado(
     asistente = sesion(cliente, equipo.asistente)
 
     sin_clave = asistente.get(f"/api/v1/yape/destinos/{deuda['id']}").json()
+    # Más de S/ 10 y el proveedor tiene cuenta: sin nada configurado, se ofrece la transferencia.
     assert (sin_clave["proveedor"], sin_clave["numero"], sin_clave["importe"]) == (
         "Hidrandina",
-        "*** *** 321",
+        "Cta. •••• 7012",
         "182.40",
     )
     assert (sin_clave["conectado"], sin_clave["configurado"]) == (True, False)
     gerente = Cuenta(sesion(cliente, equipo.gerente), equipo.gerente.id)
     gerente.abrir(configurar(gerente, CLAVE), "billetera")
     asistente = sesion(cliente, equipo.asistente)
+    # El gerente solo configuró Yape: se paga por Yape.
+    destino = asistente.get(f"/api/v1/yape/destinos/{deuda['id']}").json()
+    assert (destino["numero"], destino["configurado"]) == ("*** *** 321", True)
 
     # La constancia se lee como un voucher de Yape por la cuota.
     voucher(asistente)

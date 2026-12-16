@@ -144,6 +144,10 @@ class CuentasBanco(Protocol):
         (la de la tarjeta o, si no tiene, la de la cuenta del BCP)."""
         ...
 
+    def tarjeta_registrada(self, gerente_id: UUID) -> bool:
+        """Si el gerente registró su tarjeta, verificada o no."""
+        ...
+
 
 @dataclass(frozen=True)
 class Elemento:

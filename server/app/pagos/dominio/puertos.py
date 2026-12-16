@@ -93,6 +93,10 @@ class RepositorioPagos(Protocol):
         """Guarda el estado y la decisión del gerente."""
         ...
 
+    def completar_mora(self, pago: Pago) -> None:
+        """Guarda el importe, la mora, lo que sigue pendiente y las comprobaciones."""
+        ...
+
     def del_espacio(self, gerente_id: UUID, *, estado: EstadoPago | None = None) -> list[Pago]:
         """Los más recientes primero, con los ids de sus comprobantes."""
         ...

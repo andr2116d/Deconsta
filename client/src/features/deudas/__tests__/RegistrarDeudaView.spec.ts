@@ -23,6 +23,9 @@ const SUBIDO = {
   deuda_id: null,
 }
 
+/** Las opciones del registro completo: el que prueban estos casos. */
+const COMPLETO = { simple: false, pago_celular: false, proveedores: [] }
+
 function montar() {
   const router = createRouter({
     history: createMemoryHistory(),
@@ -58,6 +61,7 @@ describe('RegistrarDeudaView', () => {
   it('un documento ilegible no deja llenar los datos', async () => {
     simularFetch(
       respuesta(200, []),
+      respuesta(200, COMPLETO),
       respuesta(202, SUBIDO),
       respuesta(200, {
         ...SUBIDO,
@@ -82,6 +86,7 @@ describe('RegistrarDeudaView', () => {
   it('lo que no es una deuda no deja llenar los datos y pide el documento de cobro', async () => {
     simularFetch(
       respuesta(200, []),
+      respuesta(200, COMPLETO),
       respuesta(202, SUBIDO),
       respuesta(200, {
         ...SUBIDO,
@@ -111,6 +116,7 @@ describe('RegistrarDeudaView', () => {
   it('un documento ya usado dice en qué deuda y si se pausó el registro', async () => {
     simularFetch(
       respuesta(200, []),
+      respuesta(200, COMPLETO),
       respuesta(409, {
         code: 'DOCUMENTO_YA_REGISTRADO',
         detail: 'Este documento ya se usó en la deuda «Luz de la casa».',
@@ -133,7 +139,7 @@ describe('RegistrarDeudaView', () => {
   })
 
   it('un corte de red mientras se analiza no pierde el documento', async () => {
-    const fetch = simularFetch(respuesta(200, []), respuesta(202, SUBIDO))
+    const fetch = simularFetch(respuesta(200, []), respuesta(200, COMPLETO), respuesta(202, SUBIDO))
     fetch.mockImplementationOnce(() => Promise.reject(new TypeError('Failed to fetch')))
     fetch.mockImplementationOnce(() =>
       Promise.resolve(respuesta(503, { code: 'SERVICIO_NO_DISPONIBLE', detail: 'No disponible.' })),
@@ -154,7 +160,12 @@ describe('RegistrarDeudaView', () => {
 
   it('avisa cuando el análisis tarda más de lo habitual', async () => {
     const analizando = Array.from({ length: 20 }, () => respuesta(200, SUBIDO))
-    simularFetch(respuesta(200, []), respuesta(202, SUBIDO), ...analizando)
+    simularFetch(
+      respuesta(200, []),
+      respuesta(200, COMPLETO),
+      respuesta(202, SUBIDO),
+      ...analizando,
+    )
     const vista = montar()
     await flushPromises()
 
@@ -167,13 +178,14 @@ describe('RegistrarDeudaView', () => {
   })
 
   it('rechaza en el navegador lo que no es una imagen ni un PDF, sin subirlo', async () => {
-    const fetch = simularFetch(respuesta(200, []))
+    const fetch = simularFetch(respuesta(200, []), respuesta(200, COMPLETO))
     const vista = montar()
     await flushPromises()
 
     await elegir(vista, 'application/zip')
 
     expect(vista.text()).toContain('Sube una imagen JPG, PNG o WebP, o un PDF del documento.')
-    expect(fetch).toHaveBeenCalledTimes(1)
+    // Solo las categorías y las opciones del registro: el archivo no se subió.
+    expect(fetch).toHaveBeenCalledTimes(2)
   })
 })

@@ -11,11 +11,18 @@ from sqlalchemy import Connection, Engine, Row, text
 
 from app.acceso.infraestructura.cifrado import CifradorDatos
 from app.deudas.dominio.modelos import LugarPago
+from app.deudas.dominio.mora import mora_al
 from app.deudas.infraestructura.persistencia import PAGO_VIGENTE
 from app.documentos.dominio.entidad import Entidad
 from app.documentos.infraestructura.entidades import entidades_de
 from app.documentos.infraestructura.persistencia import RepositorioCuentasSql
-from app.panel.dominio.modelos import CifrasMes, CuotaProxima, Pendiente, TipoPendiente
+from app.panel.dominio.modelos import (
+    CifrasMes,
+    CuotaProxima,
+    MoraPendiente,
+    Pendiente,
+    TipoPendiente,
+)
 
 CUOTAS = "FROM cuota_deuda c JOIN deuda d ON d.id = c.deuda_id"
 # La cuota aún no tiene un pago vigente.
@@ -29,21 +36,22 @@ COLUMNAS_CUOTA = """
     c.deuda_id, d.concepto, d.categoria_id, c.numero AS cuota,
     (SELECT count(*) FROM cuota_deuda t WHERE t.deuda_id = d.id) AS cuotas,
     c.importe, c.vence_el, d.lugares_pago, d.creado_en AS registrada_en,
-    d.documento_id, doc.analisis_cifrado,
+    d.documento_id, doc.analisis_cifrado, d.proveedor_id, d.mora_diaria,
     pp.id AS pedido_id, pp.asistente_id AS pedido_a, pp.nota,
     (SELECT pago.motivo_decision FROM pago WHERE pago.deuda_id = c.deuda_id
         AND pago.cuota = c.numero AND pago.estado = 'devuelto'
         ORDER BY pago.decidido_en DESC NULLS LAST LIMIT 1) AS devuelta
 """
 PEDIDO = """
-    JOIN documento_deuda doc ON doc.id = d.documento_id
+    LEFT JOIN documento_deuda doc ON doc.id = d.documento_id
     LEFT JOIN pedido_pago pp ON pp.deuda_id = c.deuda_id AND pp.cuota = c.numero
         AND pp.retirado_en IS NULL
 """
 
 
-def _cuota(fila: Row[Any], entidades: dict[UUID, Entidad]) -> CuotaProxima:
+def _cuota(fila: Row[Any], entidades: dict[UUID, Entidad], hoy: date) -> CuotaProxima:
     entidad = entidades.get(fila.deuda_id)
+    mora = mora_al(fila.importe, fila.mora_diaria, fila.vence_el, hoy)
     return CuotaProxima(
         deuda_id=fila.deuda_id,
         concepto=fila.concepto,
@@ -59,6 +67,10 @@ def _cuota(fila: Row[Any], entidades: dict[UUID, Entidad]) -> CuotaProxima:
         devuelta=fila.devuelta,
         registrada_en=fila.registrada_en,
         entidad=entidad.nombre if entidad else None,
+        mora_diaria=fila.mora_diaria,
+        mora=mora.importe,
+        mora_dias=mora.dias,
+        de_proveedor=bool(entidad and entidad.proveedor),
     )
 
 
@@ -128,7 +140,7 @@ class RepositorioPanelSql:
             for f in filas
         ]
 
-    def proximas(self, gerente_id: UUID, limite: int, hasta: date) -> list[CuotaProxima]:
+    def proximas(self, gerente_id: UUID, limite: int, hasta: date, hoy: date) -> list[CuotaProxima]:
         filas = self._conexion.execute(
             text(
                 f"SELECT {COLUMNAS_CUOTA} {CUOTAS} {PEDIDO} WHERE {POR_PAGAR}"
@@ -137,7 +149,34 @@ class RepositorioPanelSql:
             {"gerente_id": gerente_id, "limite": limite, "hasta": hasta},
         ).all()
         entidades = entidades_de(self._conexion, self._cifrador, gerente_id, filas)
-        return [_cuota(f, entidades) for f in filas]
+        return [_cuota(f, entidades, hoy) for f in filas]
+
+    def moras_pendientes(self, gerente_id: UUID) -> list[MoraPendiente]:
+        filas = self._conexion.execute(
+            text(
+                "SELECT p.id AS pago_id, p.deuda_id, d.concepto, d.categoria_id, p.cuota,"
+                " (SELECT count(*) FROM cuota_deuda t WHERE t.deuda_id = d.id) AS cuotas,"
+                " p.mora_pendiente, p.pagado_el FROM pago p JOIN deuda d ON d.id = p.deuda_id"
+                " WHERE p.gerente_id = :gerente_id AND p.mora_pendiente > 0"
+                " AND d.estado = 'registrada'"
+                " AND p.estado IN ('por_verificar', 'confirmado')"
+                " ORDER BY p.pagado_el, d.concepto LIMIT 100"
+            ),
+            {"gerente_id": gerente_id},
+        ).all()
+        return [
+            MoraPendiente(
+                f.pago_id,
+                f.deuda_id,
+                f.concepto,
+                f.categoria_id,
+                f.cuota,
+                f.cuotas,
+                f.mora_pendiente,
+                f.pagado_el,
+            )
+            for f in filas
+        ]
 
     def cifras_mes(self, gerente_id: UUID, desde: date, hasta: date, hoy: date) -> CifrasMes:
         estado = (

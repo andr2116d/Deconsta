@@ -1,6 +1,7 @@
 """Rutas de las deudas.
 
-Registrar y consultar (también el calendario de vencimientos): gerente y asistentes con la
+Registrar y consultar (también el calendario de vencimientos y las opciones del registro: si es
+simple, si se puede pagar desde el celular y los proveedores a elegir): gerente y asistentes con la
 incorporación completa. Todas las cuentas del espacio ven todas sus deudas, las registre quien las
 registre. Una deuda de otro espacio responde 404 DEUDA_NO_ENCONTRADA. Autorizar, rechazar, dar
 visto bueno y anular: solo el gerente (403 SIN_PERMISO).
@@ -30,6 +31,8 @@ from app.deudas.infraestructura.http.esquemas import (
     DeudaEntrada,
     DeudaSalida,
     MotivoObligatorioEntrada,
+    OpcionesRegistroSalida,
+    ProveedorOpcion,
     RegistroSalida,
 )
 
@@ -65,6 +68,24 @@ def calendario(
     """Las cuotas que vencen entre `desde` y `hasta` (como máximo 62 días), con el día de hoy."""
     return CalendarioSalida.desde_calendario(
         contenedor.consultar_calendario.ejecutar(sesion, desde, hasta)
+    )
+
+
+@router.get("/registro", responses=ERRORES)
+def opciones_registro(
+    sesion: SesionHabilitadaDep, contenedor: ContenedorDep
+) -> OpcionesRegistroSalida:
+    opciones = contenedor.opciones_registro.ejecutar(sesion)
+    return OpcionesRegistroSalida(
+        simple=opciones.simple,
+        pago_celular=contenedor.yapeos.habilitado,
+        proveedores=[
+            ProveedorOpcion(
+                id=p.id, nombre=p.nombre, mora_diaria=str(p.mora_diaria) if p.mora_diaria else None
+            )
+            for p in opciones.proveedores
+        ],
+        por_autorizar=opciones.por_autorizar,
     )
 
 

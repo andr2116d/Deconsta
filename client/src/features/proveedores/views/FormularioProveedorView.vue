@@ -15,7 +15,8 @@ import SelectorBanco from '../components/SelectorBanco.vue'
 import { BILLETERAS, MONEDAS, TIPOS_CUENTA, rucValido } from '../formato'
 import type { DatosProveedor, Moneda, TipoBilletera, TipoCuenta } from '../types'
 
-/** Registrar un proveedor o editar uno: sus datos, su contacto y cómo pagarle. */
+/** Registrar un proveedor o editar uno: sus datos, su mora y cómo pagarle. El contacto ya no se
+ * pide: si lo tenía, se conserva al editar. */
 const route = useRoute()
 const router = useRouter()
 const sesion = useSesionStore()
@@ -29,6 +30,7 @@ const datos = reactive<DatosProveedor>({
   telefono: '',
   correo: '',
   direccion: '',
+  mora_diaria: '',
   billetera: { tipo: '', numero: '' },
   cuenta: { banco: '', tipo: '', moneda: '', numero: '', cci: '' },
 })
@@ -65,6 +67,7 @@ onMounted(async () => {
       telefono: p.telefono ?? '',
       correo: p.correo ?? '',
       direccion: p.direccion ?? '',
+      mora_diaria: p.mora_diaria ? `${Number(p.mora_diaria)}` : '',
       billetera: p.billetera ?? { tipo: '', numero: '' },
       cuenta: p.cuenta ? { ...p.cuenta, cci: p.cuenta.cci ?? '' } : datos.cuenta,
     })
@@ -164,74 +167,20 @@ async function guardar() {
 
       <fieldset class="rounded-[16px] border border-borde bg-white p-5 sm:p-6">
         <legend class="flex items-center gap-2 px-1 text-[15px] font-extrabold">
-          <BaseIcono nombre="persona" class="size-4 text-acento" />
-          Contacto (opcional)
-        </legend>
-        <div class="mt-2 grid gap-x-4 sm:grid-cols-2">
-          <BaseCampo v-model="datos.contacto" etiqueta="Persona de contacto" :maximo="80" />
-          <BaseCampo
-            v-model="datos.telefono"
-            etiqueta="Teléfono"
-            tipo="tel"
-            modo-entrada="tel"
-            :error="errores.telefono"
-          />
-          <BaseCampo
-            v-model="datos.correo"
-            etiqueta="Correo"
-            tipo="email"
-            modo-entrada="email"
-            :error="errores.correo"
-          />
-          <BaseCampo v-model="datos.direccion" etiqueta="Dirección" :maximo="160" />
-        </div>
-      </fieldset>
-
-      <fieldset class="rounded-[16px] border border-borde bg-white p-5 sm:p-6">
-        <legend class="flex items-center gap-2 px-1 text-[15px] font-extrabold">
-          <BaseIcono nombre="billetera" class="size-4 text-acento" />
-          Billetera digital (opcional)
-        </legend>
-        <div class="mt-3 flex gap-2" role="radiogroup" aria-label="Billetera">
-          <label
-            v-for="(nombre, tipo) in BILLETERAS"
-            :key="tipo"
-            class="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-[9px] border px-4 text-[13px] font-bold transition-colors"
-            :class="
-              datos.billetera.tipo === tipo
-                ? 'border-acento bg-acento-suave text-acento'
-                : 'border-borde bg-white text-secundario hover:border-acento'
-            "
-          >
-            <input
-              v-model="datos.billetera.tipo"
-              type="radio"
-              :value="tipo as TipoBilletera"
-              class="sr-only"
-            />
-            {{ nombre }}
-          </label>
-        </div>
-        <p v-if="errores['billetera.tipo']" class="mt-1 text-[12px] text-error">
-          {{ errores['billetera.tipo'] }}
-        </p>
-        <BaseCampo
-          v-model="datos.billetera.numero"
-          etiqueta="Celular afiliado"
-          tipo="tel"
-          modo-entrada="numeric"
-          prefijo="+51"
-          :maximo="11"
-          :error="errores['billetera.numero']"
-          class="mt-3 sm:max-w-[320px]"
-        />
-      </fieldset>
-
-      <fieldset class="rounded-[16px] border border-borde bg-white p-5 sm:p-6">
-        <legend class="flex items-center gap-2 px-1 text-[15px] font-extrabold">
           <BaseIcono nombre="banco" class="size-4 text-acento" />
-          Cuenta bancaria (opcional)
+          Cómo pagarle (opcional)
         </legend>
+        <p class="mt-1 text-[12px] text-secundario">
+          Su cuenta bancaria va primero; la billetera digital es otra forma de pagarle.
+        </p>
+
+        <h3 class="mt-4 flex items-center gap-2 text-[13px] font-extrabold">
+          <BaseIcono nombre="banco" class="size-4 text-acento" />
+          Cuenta bancaria
+          <span class="rounded-full bg-acento-suave px-2 py-0.5 text-[10px] font-bold text-acento">
+            Principal
+          </span>
+        </h3>
         <div class="mt-2 grid gap-x-4 sm:grid-cols-2">
           <SelectorBanco v-model="datos.cuenta.banco" :error="errores['cuenta.banco']" />
           <div class="grid grid-cols-2 gap-x-3">
@@ -276,6 +225,66 @@ async function guardar() {
             ayuda="Código de cuenta interbancario: 20 dígitos."
           />
         </div>
+
+        <div class="mt-5 border-t border-borde pt-5">
+          <h3 class="flex items-center gap-2 text-[13px] font-extrabold">
+            <BaseIcono nombre="billetera" class="size-4 text-acento" />
+            Billetera digital
+          </h3>
+          <div class="mt-3 flex gap-2" role="radiogroup" aria-label="Billetera">
+            <label
+              v-for="(nombre, tipo) in BILLETERAS"
+              :key="tipo"
+              class="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-[9px] border px-4 text-[13px] font-bold transition-colors"
+              :class="
+                datos.billetera.tipo === tipo
+                  ? 'border-acento bg-acento-suave text-acento'
+                  : 'border-borde bg-white text-secundario hover:border-acento'
+              "
+            >
+              <input
+                v-model="datos.billetera.tipo"
+                type="radio"
+                :value="tipo as TipoBilletera"
+                class="sr-only"
+              />
+              {{ nombre }}
+            </label>
+          </div>
+          <p v-if="errores['billetera.tipo']" class="mt-1 text-[12px] text-error">
+            {{ errores['billetera.tipo'] }}
+          </p>
+          <BaseCampo
+            v-model="datos.billetera.numero"
+            etiqueta="Celular afiliado"
+            tipo="tel"
+            modo-entrada="numeric"
+            prefijo="+51"
+            :maximo="11"
+            :error="errores['billetera.numero']"
+            class="mt-3 sm:max-w-[320px]"
+          />
+        </div>
+      </fieldset>
+
+      <fieldset class="rounded-[16px] border border-borde bg-white p-5 sm:p-6">
+        <legend class="flex items-center gap-2 px-1 text-[15px] font-extrabold">
+          <BaseIcono nombre="calendario" class="size-4 text-acento" />
+          Mora por atraso (opcional)
+        </legend>
+        <div class="mt-2 sm:max-w-[260px]">
+          <BaseCampo
+            v-model="datos.mora_diaria"
+            etiqueta="Mora diaria (%)"
+            modo-entrada="decimal"
+            :maximo="6"
+            :error="errores.mora_diaria"
+          />
+        </div>
+        <p class="mt-1 max-w-[62ch] text-[12px] text-secundario">
+          Si cobra un porcentaje por cada día de atraso, como un banco, escríbelo. Se aplicará a sus
+          deudas; en cada una se podrá desactivar si no tiene mora.
+        </p>
       </fieldset>
 
       <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">

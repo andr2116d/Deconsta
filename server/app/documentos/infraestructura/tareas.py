@@ -23,6 +23,8 @@ from app.documentos.dominio.puertos import ErrorAlmacen, ErrorLectura
 from app.documentos.infraestructura.cola_celery import TAREA_ANALIZAR
 from app.documentos.infraestructura.componentes import Componentes
 from app.documentos.infraestructura.lector_paddle import LectorPaddle
+from app.reglas.aplicacion.modo_prueba import en_prueba
+from app.reglas.infraestructura.modo_prueba import ModoPruebaSql
 from app.workers.celery_app import celery_app
 
 logger = logging.getLogger(__name__)
@@ -58,6 +60,7 @@ def _analizar() -> AnalizarDocumento:
         lector=c.lector,
         revisor=c.revisor,
         huellero=c.cifrador,
+        modo_prueba=en_prueba(ModoPruebaSql(c.motor)),
     )
 
 

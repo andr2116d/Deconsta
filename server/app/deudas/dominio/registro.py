@@ -1,9 +1,10 @@
 """Reglas del registro de una deuda.
 
 Lo que se envía al registrar se valida aquí: concepto, cuotas en soles, lugar de pago, titular y
-código de pago. Las reglas del espacio (límite y titulares) se aplican con lo que dice el
-documento, no con lo que se corrigió a mano: si la asistente baja el importe o cambia el titular,
-la regla sigue viendo el del documento. Lo corregido queda anotado para el gerente.
+código de pago; en el registro simple los lugares de pago son opcionales. Las reglas del espacio
+(límite y titulares) se aplican con lo que dice el documento, no con lo que se corrigió a mano: si
+la asistente baja el importe o cambia el titular, la regla sigue viendo el del documento. Lo
+corregido queda anotado para el gerente.
 """
 
 import re
@@ -71,6 +72,7 @@ class DatosDeuda:
         titular_numero_documento: str | None,
         codigo_pago: str | None,
         hoy: date,
+        lugares_obligatorios: bool = True,
     ) -> "DatosDeuda":
         errores: dict[str, str] = {}
         concepto = limpiar(concepto)
@@ -81,7 +83,7 @@ class DatosDeuda:
             errores["concepto"] = (
                 f"Usa de {minimo} a {maximo} letras, números, espacios y signos comunes."
             )
-        lugares = _lugares(lugares_pago, errores)
+        lugares = _lugares(lugares_pago, errores, lugares_obligatorios)
         validadas = _cuotas(cuotas, hoy, errores)
         nombre = limpiar(titular_nombre or "") or None
         if nombre and not LARGO_TITULAR[0] <= len(nombre) <= LARGO_TITULAR[1]:
@@ -106,8 +108,13 @@ class DatosDeuda:
         return cls(concepto, lugares, validadas, nombre, documento, codigo)
 
 
-def _lugares(enviados: list[str], errores: dict[str, str]) -> tuple[LugarPago, ...]:
-    """Uno o varios lugares de la lista. Los repetidos cuentan una vez."""
+def _lugares(
+    enviados: list[str], errores: dict[str, str], obligatorios: bool = True
+) -> tuple[LugarPago, ...]:
+    """Uno o varios lugares de la lista (ninguno si no son obligatorios). Los repetidos cuentan
+    una vez."""
+    if not enviados and not obligatorios:
+        return ()
     if not enviados:
         errores["lugares_pago"] = "Elige dónde se puede pagar esta deuda: uno o varios lugares."
         return ()

@@ -144,11 +144,19 @@ class CuotaPorPagarSalida(BaseModel):
     mora: MoraResumen | None
     # El pedido pendiente del gerente para pagarla.
     pedido: PedidoResumen | None
+    # Porcentaje diario de mora (null si no cobra), la mora de hoy y sus días de atraso.
+    mora_diaria: str | None = None
+    mora_hoy: str = "0"
+    mora_dias: int = 0
 
     @classmethod
-    def desde(cls, item: CuotaPorPagar) -> "CuotaPorPagarSalida":
+    def desde(cls, item: CuotaPorPagar, hoy: date) -> "CuotaPorPagarSalida":
         deuda, cuota = item.deuda, item.cuota
+        mora_hoy = deuda.mora_al(cuota, hoy)
         return cls(
+            mora_diaria=str(deuda.mora_diaria) if deuda.mora_diaria else None,
+            mora_hoy=str(mora_hoy.importe),
+            mora_dias=mora_hoy.dias,
             deuda_id=deuda.id,
             concepto=deuda.concepto,
             categoria_id=deuda.categoria_id,
@@ -184,7 +192,7 @@ class PorPagarSalida(BaseModel):
     def desde(cls, por_pagar: PorPagar) -> "PorPagarSalida":
         return cls(
             hoy=por_pagar.hoy,
-            cuotas=[CuotaPorPagarSalida.desde(c) for c in por_pagar.cuotas],
+            cuotas=[CuotaPorPagarSalida.desde(c, por_pagar.hoy) for c in por_pagar.cuotas],
             registro_bloqueado=por_pagar.registro_bloqueado,
         )
 
@@ -195,6 +203,10 @@ class PagoEntrada(Entrada):
     comprobantes: list[UUID] = Field(default_factory=list, max_length=10)
     # Solo el gerente: registra el pago aunque el sistema no haya aceptado los vouchers.
     omitir_verificacion: bool = False
+
+
+class MoraPendienteEntrada(Entrada):
+    comprobantes: list[UUID] = Field(default_factory=list, max_length=10)
 
 
 class ComprobacionSalida(BaseModel):
@@ -220,8 +232,10 @@ class PagoSalida(BaseModel):
     cuota: int
     importe: str
     comision: str
-    # Lo pagado por una mora aprobada, dentro del importe.
+    # Lo pagado por la mora (aprobada o diaria), dentro del importe.
     mora: str
+    # Lo que faltó de la mora diaria al día del pago: se completa con otro voucher.
+    mora_pendiente: str = "0"
     lugar_pago: LugarPago | None
     pagado_el: date
     estado: EstadoPago
@@ -246,6 +260,7 @@ class PagoSalida(BaseModel):
             importe=str(pago.importe),
             comision=str(pago.comision),
             mora=str(pago.mora),
+            mora_pendiente=str(pago.mora_pendiente),
             lugar_pago=pago.lugar,
             pagado_el=pago.pagado_el,
             estado=pago.estado,

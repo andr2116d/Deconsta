@@ -4,6 +4,7 @@ import type {
   DocumentoPorEvaluar,
   EdicionTitular,
   Evaluacion,
+  ModoPrueba,
   NuevoTitular,
   Reglas,
   Titular,
@@ -29,3 +30,13 @@ export const quitarTitular = (id: string, motivo: string | null) =>
 
 export const evaluarDocumento = (documento: DocumentoPorEvaluar) =>
   enviarJson<Evaluacion>('/reglas/evaluacion', documento)
+
+/** El modo prueba del espacio: lo ve todo el espacio y lo cambia solo el gerente. */
+export const consultarModoPrueba = () => solicitar<ModoPrueba>('/reglas/modo-prueba')
+
+export const cambiarModoPrueba = (activo: boolean) =>
+  solicitar<ModoPrueba>('/reglas/modo-prueba', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ activo }),
+  })

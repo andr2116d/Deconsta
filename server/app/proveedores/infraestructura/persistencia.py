@@ -3,6 +3,7 @@ el RUC se busca por su huella HMAC."""
 
 import json
 from datetime import datetime
+from decimal import Decimal
 from types import TracebackType
 from typing import Any, Self
 from uuid import UUID
@@ -69,6 +70,7 @@ class RepositorioProveedoresSql:
                 telefono=datos.get("telefono"),
                 correo=datos.get("correo"),
                 direccion=datos.get("direccion"),
+                mora_diaria=Decimal(datos["mora_diaria"]) if datos.get("mora_diaria") else None,
                 billetera=PagoBilletera(Billetera(billetera["tipo"]), billetera["numero"])
                 if billetera
                 else None,
@@ -98,6 +100,7 @@ class RepositorioProveedoresSql:
                     "telefono": d.telefono,
                     "correo": d.correo,
                     "direccion": d.direccion,
+                    "mora_diaria": str(d.mora_diaria) if d.mora_diaria else None,
                 },
                 "datos",
                 fila,
@@ -441,7 +444,8 @@ class UnidadProveedoresSql:
 
 
 class BuscadorProveedoresSql:
-    """Reconoce al proveedor por el RUC del emisor de un documento, sin descifrar los demás."""
+    """Reconoce al proveedor por el RUC del emisor de un documento, sin descifrar los demás; o lo
+    da por su id, o lista los activos para elegirlo al registrar una deuda."""
 
     def __init__(self, motor: Engine, cifrador: CifradorDatos) -> None:
         self._motor = motor
@@ -457,4 +461,30 @@ class BuscadorProveedoresSql:
             )
         if proveedor is None or proveedor.archivado_en is not None:
             return None
-        return ProveedorDetectado(proveedor.id, proveedor.nombre, proveedor.datos.ruc)
+        return ProveedorDetectado(
+            proveedor.id, proveedor.nombre, proveedor.datos.ruc, proveedor.datos.mora_diaria
+        )
+
+    def por_id(self, gerente_id: UUID, proveedor_id: UUID) -> ProveedorDetectado | None:
+        with self._motor.connect() as conexion:
+            proveedor = RepositorioProveedoresSql(conexion, self._cifrador).por_id(
+                gerente_id, proveedor_id
+            )
+        if proveedor is None or proveedor.archivado_en is not None:
+            return None
+        return ProveedorDetectado(
+            proveedor.id, proveedor.nombre, proveedor.datos.ruc, proveedor.datos.mora_diaria
+        )
+
+    def activos(self, gerente_id: UUID) -> list[ProveedorDetectado]:
+        with self._motor.connect() as conexion:
+            proveedores = RepositorioProveedoresSql(conexion, self._cifrador).del_espacio(
+                gerente_id, incluir_archivados=False
+            )
+        return sorted(
+            (
+                ProveedorDetectado(p.id, p.nombre, p.datos.ruc, p.datos.mora_diaria)
+                for p in proveedores
+            ),
+            key=lambda p: p.nombre.casefold(),
+        )

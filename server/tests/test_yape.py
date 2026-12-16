@@ -578,6 +578,7 @@ class Destinos:
     # Con qué puede cobrar el proveedor, en orden: su billetera y su cuenta del BCP.
     billetera: str | None = "yape"
     cuenta_bcp: bool = False
+    importe: Decimal = Decimal("1")
 
     def destinos(self, gerente_id: UUID, deuda_id: UUID, cuota: int | None) -> list[Destino]:
         assert gerente_id == GERENTE_ID
@@ -590,7 +591,7 @@ class Destinos:
                     "Factura de prueba",
                     "Proveedor",
                     NUMERO,
-                    Decimal("1"),
+                    self.importe,
                     self.billetera,
                 )
             )
@@ -602,7 +603,7 @@ class Destinos:
                     "Factura de prueba",
                     "Útiles La Pizarra",
                     CUENTA_PROVEEDOR,
-                    Decimal("1"),
+                    self.importe,
                     "bcp",
                     ("Útiles La Pizarra S.A.C.",),
                 )
@@ -789,6 +790,7 @@ class CuentasFalsas:
     clave_: str | None = None
     clave_tarjeta_: str | None = None
     origen_tarjeta_: OrigenTarjeta | None = None
+    tarjeta_: bool = False
 
     def cuenta(self, gerente_id: UUID) -> CuentaBancaria | None:
         return self.cuenta_
@@ -801,6 +803,9 @@ class CuentasFalsas:
 
     def origen_tarjeta(self, gerente_id: UUID) -> OrigenTarjeta | None:
         return self.origen_tarjeta_
+
+    def tarjeta_registrada(self, gerente_id: UUID) -> bool:
+        return self.tarjeta_
 
 
 def cuenta_bcp(numero: str = CUENTA_GERENTE, moneda: Moneda = Moneda.SOLES) -> CuentaBancaria:

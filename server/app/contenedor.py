@@ -59,6 +59,7 @@ from app.deudas.aplicacion.deudas import (
     AutorizarDeuda,
     ConsultarCalendario,
     ConsultarDeuda,
+    ConsultarOpcionesRegistro,
     DarVistoBueno,
     ListarDeudas,
     RechazarDeuda,
@@ -94,6 +95,7 @@ from app.notificaciones.infraestructura.push import EnviadorWebPush
 from app.pagos.aplicacion.pagos import (
     AprobarMora,
     CompletarComprobante,
+    CompletarMora,
     ConfirmarPago,
     ConsultarComprobante,
     ConsultarMora,
@@ -138,6 +140,11 @@ from app.proveedores.infraestructura.persistencia import (
     BuscadorProveedoresSql,
     UnidadProveedoresSql,
 )
+from app.reglas.aplicacion.modo_prueba import (
+    CambiarModoPrueba,
+    ConsultarModoPrueba,
+    en_prueba,
+)
 from app.reglas.aplicacion.reglas import (
     AgregarTitular,
     CambiarLimite,
@@ -146,6 +153,7 @@ from app.reglas.aplicacion.reglas import (
     EvaluarDocumento,
     QuitarTitular,
 )
+from app.reglas.infraestructura.modo_prueba import ModoPruebaSql
 from app.reglas.infraestructura.persistencia import UnidadReglasSql
 from app.reportes.aplicacion.correo import EnviarReporteMes
 from app.reportes.aplicacion.reportes import ConsultarReporteMes, ConsultarSerieMensual
@@ -186,7 +194,12 @@ def celulares_de_pago(config: Settings) -> CelularesPago:
         return CelularesPago(remoto, remoto, remoto, remoto)
     guia = guia_de(config)
     return CelularesPago(
-        CelularAdb(adb=config.yape_adb, serial=config.yape_serial, guia=guia),
+        CelularAdb(
+            adb=config.yape_adb,
+            serial=config.yape_serial,
+            guia=guia,
+            clave_respaldo=config.sip_clave.get_secret_value() if config.sip_clave else None,
+        ),
         CelularBbva(adb=config.yape_adb, serial=config.yape_serial, guia=guia),
         CelularBcp(
             adb=config.yape_adb,
@@ -275,6 +288,8 @@ class Contenedor:
     reactivar_categoria: ReactivarCategoria
     consultar_reglas: ConsultarReglas
     cambiar_limite: CambiarLimite
+    consultar_modo_prueba: ConsultarModoPrueba
+    cambiar_modo_prueba: CambiarModoPrueba
     agregar_titular: AgregarTitular
     editar_titular: EditarTitular
     quitar_titular: QuitarTitular
@@ -301,6 +316,7 @@ class Contenedor:
     registrar_deuda: RegistrarDeuda
     listar_deudas: ListarDeudas
     consultar_deuda: ConsultarDeuda
+    opciones_registro: ConsultarOpcionesRegistro
     consultar_calendario: ConsultarCalendario
     autorizar_deuda: AutorizarDeuda
     rechazar_deuda: RechazarDeuda
@@ -319,6 +335,7 @@ class Contenedor:
     completar_comprobante: CompletarComprobante
     leer_comprobante: LeerComprobante
     registrar_pago: RegistrarPago
+    completar_mora: CompletarMora
     listar_pagos: ListarPagos
     listar_bloqueos_pagos: ListarBloqueosPagos
     levantar_bloqueo_pagos: LevantarBloqueoPagos
@@ -453,10 +470,11 @@ class Contenedor:
             huellero=componentes.cifrador,
             cola=cola_comprobantes,
         )
+        modo_prueba = ModoPruebaSql(motor)
         celulares = celulares_de_pago(config)
         yapeos = Yapeos(
             celulares.yape,
-            BuscadorDestinosSql(pagos[0], unidad_proveedores, cifrador),
+            BuscadorDestinosSql(pagos[0], unidad_proveedores, cifrador, reloj=reloj, zona=zona),
             BilleterasSql(motor, cifrador),
             subir_comprobante,
             ConsultarComprobante(*pagos),
@@ -467,6 +485,7 @@ class Contenedor:
             cuentas=CuentasBancoSql(motor, cifrador),
             verificador=celulares.sip,
             nombres=NombresSql(unidad),
+            modo_prueba=en_prueba(modo_prueba),
         )
 
         return cls(
@@ -511,6 +530,8 @@ class Contenedor:
             reactivar_categoria=ReactivarCategoria(*categorias),
             consultar_reglas=ConsultarReglas(*reglas),
             cambiar_limite=CambiarLimite(*reglas),
+            consultar_modo_prueba=ConsultarModoPrueba(modo_prueba),
+            cambiar_modo_prueba=CambiarModoPrueba(modo_prueba, reloj),
             agregar_titular=AgregarTitular(*reglas),
             editar_titular=EditarTitular(*reglas),
             quitar_titular=QuitarTitular(*reglas),
@@ -551,10 +572,15 @@ class Contenedor:
             listar_bloqueos=ListarBloqueos(*documentos),
             levantar_bloqueo=LevantarBloqueo(*documentos),
             registrar_deuda=RegistrarDeuda(
-                *deudas, proveedores=BuscadorProveedoresSql(motor, cifrador)
+                *deudas,
+                proveedores=BuscadorProveedoresSql(motor, cifrador),
+                registro_simple=config.registro_simple,
             ),
             listar_deudas=ListarDeudas(*deudas),
             consultar_deuda=ConsultarDeuda(*deudas),
+            opciones_registro=ConsultarOpcionesRegistro(
+                BuscadorProveedoresSql(motor, cifrador), config.registro_simple, deudas[0]
+            ),
             consultar_calendario=ConsultarCalendario(*deudas),
             autorizar_deuda=AutorizarDeuda(*deudas),
             rechazar_deuda=RechazarDeuda(*deudas),
@@ -573,6 +599,7 @@ class Contenedor:
             completar_comprobante=CompletarComprobante(*pagos, huellero=componentes.cifrador),
             leer_comprobante=LeerComprobante(*pagos, almacen=componentes.almacen),
             registrar_pago=RegistrarPago(*pagos),
+            completar_mora=CompletarMora(*pagos),
             listar_pagos=ListarPagos(*pagos),
             listar_bloqueos_pagos=ListarBloqueosPagos(*pagos),
             levantar_bloqueo_pagos=LevantarBloqueoPagos(*pagos),

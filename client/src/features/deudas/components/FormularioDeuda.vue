@@ -19,16 +19,29 @@ import BaseIcono from '@/shared/components/BaseIcono.vue'
 import { registrarDeuda } from '../api/deudas'
 import { LUGARES_PAGO, textoVencida, TIPOS_DOCUMENTO } from '../catalogo'
 import { cuotasPropuestas } from '../cuotas'
-import type { CuotaNueva, Documento, LugarPago, RegistroDeuda } from '../types'
+import { aTasa, errorTasa, moraPorDia, tasa } from '../mora'
+import type { CuotaNueva, Documento, LugarPago, OpcionesRegistro, RegistroDeuda } from '../types'
 import TablaCuotas from './TablaCuotas.vue'
 
 /**
  * Datos de la deuda, propuestos por el análisis del documento. Todo se puede corregir: el sistema
  * puede equivocarse. El backend vuelve a validar cada campo y aplica las reglas del espacio con lo
  * que dice el documento, no con lo corregido.
+ *
+ * En el registro simple (`opciones.simple`) el documento es opcional (sin foto, `documento` es
+ * null) y se pide lo mínimo: concepto, importe, vencimiento, proveedor y categoría. Si la deuda es de
+ * un proveedor y se puede pagar desde el celular, «Registrar y pagar» la registra y la paga en un
+ * solo paso.
  */
-const props = defineProps<{ documento: Documento; rol: Rol }>()
-const emit = defineEmits<{ registrada: [registro: RegistroDeuda]; 'sesion-terminada': [] }>()
+const props = defineProps<{
+  documento: Documento | null
+  rol: Rol
+  opciones?: OpcionesRegistro | null
+}>()
+const emit = defineEmits<{
+  registrada: [registro: RegistroDeuda, pagar: boolean]
+  'sesion-terminada': []
+}>()
 
 const ICONOS_TIPO: Partial<Record<string, IconoCategoria>> = {
   papeleta: 'transporte',
@@ -39,10 +52,14 @@ const ICONOS_TIPO: Partial<Record<string, IconoCategoria>> = {
 }
 
 const categorias = useCategoriasStore()
-const propuesta = props.documento.propuesta
+const propuesta = props.documento?.propuesta ?? null
+const simple = computed(() => Boolean(props.opciones?.simple))
+const idProveedor = useId()
 const idLugar = useId()
 const idCategoria = useId()
 const idCuotas = useId()
+const idMora = useId()
+const idAyudaMora = useId()
 const raiz = ref<HTMLFormElement>()
 
 const iniciales = cuotasPropuestas(propuesta)
@@ -58,10 +75,59 @@ const datos = reactive({
   titular_tipo: (propuesta?.titular_tipo_documento ?? null) as TipoDocumentoTitular | null,
   titular_numero: propuesta?.titular_numero_documento ?? '',
   codigo_pago: propuesta?.codigo_pago ?? '',
+  proveedor_id: props.documento?.proveedor?.id ?? '',
+  mora_diaria: '',
+})
+// En el registro simple, una sola cuota.
+// En el registro simple, sin foto, una sola cuota; con foto se respeta el cronograma leído.
+if (props.opciones?.simple && !props.documento) datos.en_cuotas = false
+/** «Registrar y pagar»: hay un proveedor elegido y se puede pagar desde el celular. */
+// Pagar es de la asistente: el gerente solo registra.
+const puedePagar = computed(
+  () =>
+    simple.value &&
+    props.rol === 'asistente' &&
+    Boolean(datos.proveedor_id) &&
+    Boolean(props.opciones?.pago_celular),
+)
+// Si el proveedor elegido tiene mora, se aplica la suya: solo se puede desactivar para esta deuda.
+// Sin mora del proveedor, se escribe a mano (opcional).
+const proveedorElegido = computed(
+  () => props.opciones?.proveedores.find((p) => p.id === datos.proveedor_id) ?? null,
+)
+const moraFija = computed(() =>
+  proveedorElegido.value?.mora_diaria ? `${Number(proveedorElegido.value.mora_diaria)}` : null,
+)
+const moraActiva = ref(true)
+watch(proveedorElegido, () => (moraActiva.value = true))
+/** El porcentaje que se registra con la deuda; vacío si no cobra mora. */
+const tasaEfectiva = computed(() =>
+  moraFija.value !== null ? (moraActiva.value ? moraFija.value : '') : datos.mora_diaria,
+)
+const errorMora = computed(() => (moraFija.value !== null ? null : errorTasa(datos.mora_diaria)))
+const avisoMora = computed(() => {
+  if (!tasaEfectiva.value.trim() || errorMora.value) return null
+  const importe = (datos.en_cuotas ? datos.cuotas[0]?.importe : datos.importe) ?? ''
+  const porDia = moraPorDia(importe, tasaEfectiva.value)
+  const monto = Number.parseFloat(importe.replace(',', '.'))
+  return porDia
+    ? `Cada día de atraso suma S/ ${porDia.toFixed(2)} (${tasa(tasaEfectiva.value)} de S/ ${monto.toFixed(2)}), desde el día siguiente al vencimiento.`
+    : `Cada día de atraso suma el ${tasa(tasaEfectiva.value)} del importe, desde el día siguiente al vencimiento.`
+})
+/** Con mora y ya vencida: lo que se debe hoy, con los días de atraso. */
+const moraVencida = computed(() => {
+  if (!vencidaHace.value || !tasaEfectiva.value.trim() || errorMora.value) return null
+  const importe = (datos.en_cuotas ? datos.cuotas[0]?.importe : datos.importe) ?? ''
+  const porDia = moraPorDia(importe, tasaEfectiva.value)
+  if (!porDia) return null
+  const monto = Number.parseFloat(importe.replace(',', '.'))
+  const mora = porDia * vencidaHace.value
+  return `S/ ${(monto + mora).toFixed(2)}: S/ ${monto.toFixed(2)} y S/ ${mora.toFixed(2)} de mora`
 })
 const errores = ref<Record<string, string>>({})
 const fallo = ref<ErrorApi | null>(null)
 const enviando = ref(false)
+const pagando = ref(false)
 const sugerenciaDescartada = ref(false)
 const creandoCategoria = ref(false)
 
@@ -165,9 +231,15 @@ async function enfocarError() {
   raiz.value?.querySelector<HTMLElement>('[aria-invalid="true"], [data-error]')?.focus()
 }
 
-async function enviar() {
+async function enviar(pagar = false) {
   if (enviando.value) return
+  if (errorMora.value) {
+    errores.value = { mora_diaria: errorMora.value }
+    await enfocarError()
+    return
+  }
   enviando.value = true
+  pagando.value = pagar
   fallo.value = null
   errores.value = {}
   const cuotas = (
@@ -175,17 +247,20 @@ async function enviar() {
   ).map((c) => ({ vence_el: c.vence_el, importe: normalizarImporte(c.importe) }))
   try {
     const registro = await registrarDeuda({
-      documento_id: props.documento.id,
+      documento_id: props.documento?.id ?? null,
       concepto: datos.concepto,
       categoria_id: datos.categoria_id || null,
-      lugares_pago: datos.lugares_pago,
+      proveedor_id: datos.proveedor_id || null,
+      // En el registro simple no se piden: lo que propuso el documento se envía igual.
+      lugares_pago: simple.value ? [] : datos.lugares_pago,
       cuotas,
       titular_nombre: datos.titular_nombre || null,
       titular_tipo_documento: datos.titular_tipo,
       titular_numero_documento: datos.titular_tipo ? datos.titular_numero : null,
       codigo_pago: datos.codigo_pago || null,
+      mora_diaria: aTasa(tasaEfectiva.value),
     })
-    emit('registrada', registro)
+    emit('registrada', registro, pagar && puedePagar.value)
   } catch (error) {
     if (error instanceof ErrorApi && error.codigo === 'NO_AUTENTICADO') {
       emit('sesion-terminada')
@@ -205,10 +280,10 @@ async function enviar() {
 </script>
 
 <template>
-  <form ref="raiz" novalidate @submit.prevent="enviar">
+  <form ref="raiz" novalidate @submit.prevent="enviar(false)">
     <section class="border-b border-borde pb-5">
-      <h2 class="text-[14px] font-extrabold">Datos de la deuda</h2>
-      <p class="mt-1 mb-4 text-[12px] text-secundario">
+      <h2 class="text-[14px] font-extrabold" :class="{ 'mb-4': !documento }">Datos de la deuda</h2>
+      <p v-if="documento" class="mt-1 mb-4 text-[12px] text-secundario">
         {{
           origen
             ? `Los llenamos desde ${origen}. Revísalos: el sistema puede equivocarse.`
@@ -225,7 +300,7 @@ async function enviar() {
         ayuda="Cómo la reconocerás en tu agenda, por ejemplo «Luz de la casa · setiembre»."
       />
 
-      <label class="mb-4 flex items-start gap-2.5 text-[13px]">
+      <label v-if="!simple || documento" class="mb-4 flex items-start gap-2.5 text-[13px]">
         <input
           v-model="datos.en_cuotas"
           type="checkbox"
@@ -271,12 +346,18 @@ async function enviar() {
         </Transition>
       </div>
       <BaseAviso v-if="vencidaHace" tono="aviso" :titulo="textoVencida(vencidaHace)">
-        Puedes registrarla y pagarla igual. Antes de pagar, confirma con la empresa si cobra mora
-        por los días de retraso.
+        Puedes registrarla y pagarla igual.
+        <template v-if="moraVencida">
+          Con la mora de {{ tasa(tasaEfectiva) }} diario, hoy se deben {{ moraVencida }}.
+        </template>
+        <template v-else>
+          Antes de pagar, confirma con la empresa si cobra mora por los días de retraso y, si la
+          cobra, escríbela abajo.
+        </template>
       </BaseAviso>
     </section>
 
-    <section class="border-b border-borde py-5">
+    <section v-if="!simple" class="border-b border-borde py-5">
       <h2 class="text-[14px] font-extrabold">Titular y código de pago</h2>
       <p class="mt-1 mb-4 text-[12px] text-secundario">Tal como figuran en el documento.</p>
       <BaseCampo
@@ -299,7 +380,7 @@ async function enviar() {
         ayuda="Lo que se da al pagar: suministro, código de cliente o número de crédito."
       />
       <BaseAviso
-        v-if="corregido && rol === 'asistente' && !documento.proveedor"
+        v-if="corregido && rol === 'asistente' && !documento?.proveedor"
         tono="aviso"
         class="mt-1"
       >
@@ -309,33 +390,57 @@ async function enviar() {
     </section>
 
     <section class="border-b border-borde py-5">
-      <h2 class="text-[14px] font-extrabold">En tu espacio</h2>
-      <div class="mt-3 mb-4 flex flex-col gap-1.5">
-        <label :for="idCategoria" class="text-[12px] font-bold">Categoría</label>
-        <div class="flex items-center gap-3">
-          <InsigniaCategoria
-            v-if="categoriaElegida"
-            :icono="categoriaElegida.icono"
-            :color="categoriaElegida.color"
-          />
+      <h2 class="text-[14px] font-extrabold">
+        {{ simple ? 'Proveedor y categoría' : 'En tu espacio' }}
+      </h2>
+      <div :class="simple ? 'grid gap-x-4 sm:grid-cols-2' : ''">
+        <div v-if="simple" class="mt-3 mb-4 flex flex-col gap-1.5">
+          <label :for="idProveedor" class="text-[12px] font-bold">Proveedor (opcional)</label>
           <select
-            :id="idCategoria"
-            v-model="datos.categoria_id"
-            :aria-invalid="errores.categoria_id ? 'true' : undefined"
-            class="min-h-[46px] w-full rounded-[7px] border bg-white px-3 text-[14px]"
-            :class="errores.categoria_id ? 'border-error' : 'border-control hover:border-tinta'"
+            :id="idProveedor"
+            v-model="datos.proveedor_id"
+            :aria-invalid="errores.proveedor_id ? 'true' : undefined"
+            class="min-h-11 rounded-[7px] border bg-white px-2 text-[14px]"
+            :class="errores.proveedor_id ? 'border-error' : 'border-control'"
           >
-            <option value="">Otros (sin categoría)</option>
-            <option
-              v-for="categoria in categorias.activas"
-              :key="categoria.id"
-              :value="categoria.id"
-            >
-              {{ categoria.nombre }}
+            <option value="">No es de un proveedor</option>
+            <option v-for="p in opciones?.proveedores ?? []" :key="p.id" :value="p.id">
+              {{ p.nombre }}
             </option>
           </select>
+          <p v-if="errores.proveedor_id" class="text-[12px] text-error">
+            {{ errores.proveedor_id }}
+          </p>
         </div>
-        <p v-if="errores.categoria_id" class="text-[12px] text-error">{{ errores.categoria_id }}</p>
+        <div class="mt-3 mb-4 flex flex-col gap-1.5">
+          <label :for="idCategoria" class="text-[12px] font-bold">Categoría</label>
+          <div class="flex items-center gap-3">
+            <InsigniaCategoria
+              v-if="categoriaElegida"
+              :icono="categoriaElegida.icono"
+              :color="categoriaElegida.color"
+            />
+            <select
+              :id="idCategoria"
+              v-model="datos.categoria_id"
+              :aria-invalid="errores.categoria_id ? 'true' : undefined"
+              class="min-h-[46px] w-full rounded-[7px] border bg-white px-3 text-[14px]"
+              :class="errores.categoria_id ? 'border-error' : 'border-control hover:border-tinta'"
+            >
+              <option value="">Otros (sin categoría)</option>
+              <option
+                v-for="categoria in categorias.activas"
+                :key="categoria.id"
+                :value="categoria.id"
+              >
+                {{ categoria.nombre }}
+              </option>
+            </select>
+          </div>
+          <p v-if="errores.categoria_id" class="text-[12px] text-error">
+            {{ errores.categoria_id }}
+          </p>
+        </div>
       </div>
 
       <Transition name="vista">
@@ -357,7 +462,7 @@ async function enviar() {
         </div>
       </Transition>
 
-      <fieldset>
+      <fieldset v-if="!simple">
         <legend :id="idLugar" class="text-[12px] font-bold">¿Dónde se puede pagar?</legend>
         <p class="mt-0.5 mb-2 text-[12px] text-secundario">
           Marca todos los que acepta la empresa: el voucher del pago deberá ser de uno de ellos.
@@ -406,6 +511,74 @@ async function enviar() {
       </fieldset>
     </section>
 
+    <section class="border-b border-borde py-5">
+      <h2 class="text-[14px] font-extrabold">Mora por atraso</h2>
+      <p class="mt-1 max-w-[62ch] text-[12px] text-secundario">
+        Si la empresa cobra un porcentaje por cada día de atraso, como un banco, escríbelo: así
+        sabrás cuánto pagar si se vence.
+      </p>
+      <label
+        v-if="moraFija !== null"
+        class="mt-3 flex cursor-pointer items-start gap-3 rounded-[10px] border p-3.5 transition-colors"
+        :class="moraActiva ? 'border-acento bg-rosa-suave' : 'border-borde bg-white'"
+      >
+        <input
+          :id="idMora"
+          v-model="moraActiva"
+          type="checkbox"
+          role="switch"
+          :aria-describedby="idAyudaMora"
+          class="mt-0.5 size-4 accent-acento"
+        />
+        <span class="text-[13px]">
+          <strong class="block"> Cobra {{ tasa(moraFija) }} diario de mora </strong>
+          <span class="text-[12px] text-secundario">
+            Es la mora de {{ proveedorElegido?.nombre }}. Desactívala si esta deuda no tiene mora.
+          </span>
+        </span>
+      </label>
+      <div v-else class="mt-3 flex flex-col gap-1.5 sm:max-w-[240px]">
+        <label :for="idMora" class="text-[12px] font-bold">Mora diaria (opcional)</label>
+        <div class="relative">
+          <input
+            :id="idMora"
+            v-model="datos.mora_diaria"
+            inputmode="decimal"
+            autocomplete="off"
+            placeholder="Ej. 1"
+            :aria-invalid="errores.mora_diaria || errorMora ? 'true' : undefined"
+            :aria-describedby="idAyudaMora"
+            class="min-h-[46px] w-full rounded-[7px] border bg-white pr-9 pl-3 text-[14px] tabular-nums"
+            :class="
+              errores.mora_diaria || errorMora
+                ? 'border-error'
+                : 'border-control hover:border-tinta'
+            "
+          />
+          <span
+            aria-hidden="true"
+            class="pointer-events-none absolute inset-y-0 right-3 grid place-items-center text-[13px] font-bold text-secundario"
+          >
+            %
+          </span>
+        </div>
+      </div>
+      <p
+        :id="idAyudaMora"
+        class="mt-2 max-w-[62ch] text-[12px]"
+        :class="errores.mora_diaria || errorMora ? 'text-error' : 'text-secundario'"
+      >
+        {{
+          errores.mora_diaria ||
+          errorMora ||
+          avisoMora ||
+          (moraFija !== null
+            ? 'Esta deuda se registrará sin mora.'
+            : 'Déjalo vacío si no cobra mora o no lo sabes.')
+        }}
+      </p>
+    </section>
+
     <div class="pt-5">
       <BaseAviso
         v-if="fallo && !Object.keys(errores).length"
@@ -419,17 +592,35 @@ async function enviar() {
       <div class="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
         <p class="text-[12px] text-secundario">
           {{
-            rol === 'gerente'
-              ? 'Quedará registrada a tu nombre, sin esperar autorización.'
-              : documento.proveedor
-                ? 'Es de un proveedor registrado: no espera a tu gerente.'
-                : 'Tu gerente recibirá un aviso y podrá revisarla.'
+            simple
+              ? 'Quedará registrada y lista para pagar.'
+              : rol === 'gerente'
+                ? 'Quedará registrada a tu nombre, sin esperar autorización.'
+                : documento?.proveedor
+                  ? 'Es de un proveedor registrado: no espera a tu gerente.'
+                  : 'Tu gerente recibirá un aviso y podrá revisarla.'
           }}
         </p>
-        <BaseBoton tipo="submit" :cargando="enviando">
-          Registrar deuda
-          <BaseIcono nombre="derecha" class="size-4" />
-        </BaseBoton>
+        <div class="flex flex-col-reverse gap-2 sm:flex-row">
+          <BaseBoton
+            tipo="submit"
+            :variante="puedePagar ? 'secundario' : 'principal'"
+            :cargando="enviando && !pagando"
+            :deshabilitado="enviando && pagando"
+          >
+            Registrar deuda
+            <BaseIcono v-if="!puedePagar" nombre="derecha" class="size-4" />
+          </BaseBoton>
+          <BaseBoton
+            v-if="puedePagar"
+            :cargando="enviando && pagando"
+            :deshabilitado="enviando && !pagando"
+            @click="enviar(true)"
+          >
+            Registrar y pagar
+            <BaseIcono nombre="derecha" class="size-4" />
+          </BaseBoton>
+        </div>
       </div>
     </div>
 

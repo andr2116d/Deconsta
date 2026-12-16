@@ -286,6 +286,20 @@ watch(mes, cargar, { immediate: true })
               Sin pagar y con la fecha pasada
             </dd>
           </div>
+          <div
+            v-if="Number(resumen.mora ?? 0) || Number(resumen.mora_pendiente ?? 0)"
+            class="col-span-2 rounded-[12px] bg-aviso-fondo p-4 text-aviso"
+          >
+            <dt class="text-[12px] font-bold">Mora por pagar tarde</dt>
+            <dd class="mt-1 text-[20px] font-extrabold">
+              {{ formatearSoles(resumen.mora ?? '0') }}
+            </dd>
+            <dd class="text-[11px]">
+              Lo que se pagó de más por el atraso<template v-if="Number(resumen.mora_pendiente)"
+                >; faltan {{ formatearSoles(resumen.mora_pendiente!) }}</template
+              >.
+            </dd>
+          </div>
         </dl>
       </section>
 

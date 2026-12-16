@@ -40,6 +40,7 @@ const ICONOS: Record<Notificacion['tipo'], NombreIcono> = {
   PAGO_CONFIRMADO: 'check',
   PAGO_DEVUELTO: 'cerrar',
   MORA_POR_APROBAR: 'alerta',
+  MORA_COMPLETADA: 'check',
   MORA_APROBADA: 'check',
   MORA_RECHAZADA: 'cerrar',
   PAGO_PEDIDO: 'reloj',
@@ -59,6 +60,9 @@ function destino(n: Notificacion): { etiqueta: string; ruta: RouteLocationRaw } 
   }
   if (gerente && n.tipo === 'PAGO_POR_VERIFICAR') {
     return { etiqueta: 'Verificar el pago', ruta: { name: 'por-verificar' } }
+  }
+  if (gerente && n.tipo === 'MORA_COMPLETADA') {
+    return { etiqueta: 'Ver en el historial', ruta: { name: 'historial' } }
   }
   if (gerente && n.tipo === 'MORA_POR_APROBAR') {
     return { etiqueta: 'Revisar la mora', ruta: { name: 'por-verificar' } }

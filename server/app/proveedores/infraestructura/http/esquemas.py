@@ -23,6 +23,7 @@ def resumen(p: Proveedor) -> dict[str, Any]:
         "cuenta": {"banco": d.cuenta.banco, "numero": oculto(d.cuenta.numero)}
         if d.cuenta
         else None,
+        "mora_diaria": str(d.mora_diaria) if d.mora_diaria else None,
         "archivado": p.archivado_en is not None,
     }
 
@@ -36,6 +37,7 @@ def detalle(p: Proveedor) -> dict[str, Any]:
         "telefono": d.telefono,
         "correo": d.correo,
         "direccion": d.direccion,
+        "mora_diaria": str(d.mora_diaria) if d.mora_diaria else None,
         "billetera": {"tipo": d.billetera.tipo.value, "numero": d.billetera.numero}
         if d.billetera
         else None,

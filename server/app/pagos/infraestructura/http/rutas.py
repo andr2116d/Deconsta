@@ -44,6 +44,7 @@ from app.pagos.infraestructura.http.esquemas import (
     BloqueoPagosSalida,
     ComprobanteSalida,
     DatosAManoEntrada,
+    MoraPendienteEntrada,
     MotivoEntrada,
     PagoDetalleSalida,
     PagoEntrada,
@@ -144,6 +145,20 @@ def registrar_pago(
             entrada.comprobantes,
             omitir_verificacion=entrada.omitir_verificacion,
         ),
+        gerente=sesion.usuario.rol is Rol.GERENTE,
+    )
+
+
+@router.post("/pagos/{pago_id}/mora", responses=ERRORES)
+def completar_mora(
+    pago_id: UUID,
+    entrada: MoraPendienteEntrada,
+    sesion: SesionHabilitadaDep,
+    contenedor: ContenedorDep,
+) -> PagoSalida:
+    """Completa con otro voucher la mora diaria que faltó al pagar la cuota."""
+    return PagoSalida.desde(
+        contenedor.completar_mora.ejecutar(sesion, pago_id, entrada.comprobantes),
         gerente=sesion.usuario.rol is Rol.GERENTE,
     )
 

@@ -12,8 +12,12 @@ import BaseIcono from '@/shared/components/BaseIcono.vue'
 import { ESTADOS, formatearFecha, MOTIVOS, textoVencida } from '../catalogo'
 import type { RegistroDeuda } from '../types'
 
-/** Cierre del registro: qué quedó, en qué estado y qué sigue. */
-const props = defineProps<{ registro: RegistroDeuda; rol: Rol }>()
+/**
+ * Cierre del registro: qué quedó, en qué estado y qué sigue. Si la deuda es de un proveedor que se
+ * paga desde el celular, se ofrece pagarla; con `pagarYa` («Registrar y pagar») el pago empieza
+ * solo.
+ */
+const props = defineProps<{ registro: RegistroDeuda; rol: Rol; pagarYa?: boolean }>()
 const emit = defineEmits<{ otra: [] }>()
 
 const deuda = computed(() => props.registro.deuda)
@@ -111,8 +115,9 @@ const texto = computed(() => {
     </BaseAviso>
 
     <PagarConYape
-      v-if="rol === 'asistente' && deuda.estado === 'registrada'"
+      v-if="deuda.estado === 'registrada' && (rol === 'asistente' || pagarYa)"
       :deuda-id="deuda.id"
+      :inmediato="pagarYa"
     />
 
     <div class="flex flex-col justify-center gap-2 sm:flex-row">

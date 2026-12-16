@@ -325,7 +325,8 @@ def crear_desde_configuracion() -> FastAPI:
         "serial": settings.yape_serial,
         "guia": guia_de(settings),
     }
-    yape = CelularAdb(**comunes)
+    respaldo = settings.sip_clave.get_secret_value() if settings.sip_clave else None
+    yape = CelularAdb(clave_respaldo=respaldo, **comunes)
     celulares = Celulares(
         yape=yape,
         plin=CelularBbva(**comunes),

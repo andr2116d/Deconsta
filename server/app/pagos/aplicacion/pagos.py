@@ -16,7 +16,8 @@ por verificar y se avisa al gerente con la confianza calculada; el del gerente q
 """
 
 import logging
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
@@ -32,12 +33,14 @@ from app.core.fechas import fin_de_mes
 from app.deudas.aplicacion.deudas import formatear_fecha
 from app.deudas.dominio.errores import DeudaNoEncontrada
 from app.deudas.dominio.modelos import Cuota, Deuda, EstadoDeuda, EstadoPago, LugarPago
+from app.deudas.dominio.mora import MoraDelDia
 from app.documentos.aplicacion.documentos import huella_archivo
 from app.documentos.dominio.analisis import evaluar_metadatos, normalizar_numero, senal_veredicto
 from app.documentos.dominio.archivos import limpiar_nombre, validar_archivo
 from app.documentos.dominio.bloqueos import Bloqueo, contar_desde
 from app.documentos.dominio.errores import AsistenteNoEncontrada
 from app.documentos.dominio.modelos import Lectura, Riesgo, Senal, TipoArchivo
+from app.documentos.dominio.prueba import relajar
 from app.documentos.dominio.puertos import (
     Almacen,
     ErrorAlmacen,
@@ -86,6 +89,7 @@ from app.pagos.dominio.puertos import (
     UnidadPagos,
 )
 from app.pagos.dominio.reglas import (
+    CONSERVAR_EN_PRUEBA,
     MAXIMO_COMPROBANTES,
     MAXIMO_RECHAZADOS,
     CuotaEsperada,
@@ -118,10 +122,12 @@ ESTADOS_COMPROBANTE = {
 def esperada_de(
     uow: UnidadPagos, deuda: Deuda, cuota: Cuota, hoy: date, zona: ZoneInfo
 ) -> CuotaEsperada:
-    documento = uow.documentos.por_id(deuda.documento_id)
+    """Lo que debe decir el voucher de la cuota. Si la cuota ya se pagó y le falta mora, lo que
+    se espera es esa mora pendiente."""
+    documento = uow.documentos.por_id(deuda.documento_id) if deuda.documento_id else None
     leidos = documento.analisis.datos if documento and documento.analisis else None
     mora = uow.moras.de_la_cuota(deuda.id, cuota.numero)
-    return CuotaEsperada(
+    esperada = CuotaEsperada(
         importe=cuota.importe,
         codigo_pago=deuda.codigo_pago,
         empresa=leidos.emisor if leidos else None,
@@ -130,7 +136,20 @@ def esperada_de(
         registrada_el=deuda.creado_en.astimezone(zona).date(),
         vencida=cuota.vence_el < hoy,
         mora=mora.importe if mora and mora.estado is EstadoMora.APROBADA else None,
+        mora_diaria=deuda.mora_diaria,
+        vence_el=cuota.vence_el,
     )
+    if cuota.pago is not None and cuota.mora_pendiente > 0:
+        return replace(
+            esperada,
+            importe=cuota.mora_pendiente,
+            vencida=False,
+            mora=None,
+            mora_diaria=None,
+            vence_el=None,
+            saldo_mora=True,
+        )
+    return esperada
 
 
 def anotar_rechazo(
@@ -225,9 +244,11 @@ class _OperacionPagos:
         *,
         bloquear: bool,
         proposito: Proposito = Proposito.PAGO,
+        o_su_mora: bool = False,
     ) -> tuple[Deuda, Cuota]:
         """La cuota sin pago de una deuda registrada del espacio. Para pagarla, sin una mora que
-        espere aprobación; para declarar su mora, vencida y sin otra mora vigente."""
+        espere aprobación; para declarar su mora, vencida y sin otra mora vigente. Con
+        `o_su_mora`, también la ya pagada a la que le falta mora diaria: su voucher la completa."""
         deuda = uow.deudas.por_id(deuda_id, bloquear=bloquear)
         if deuda is None or deuda.gerente_id != espacio_de(sesion):
             raise DeudaNoEncontrada()
@@ -240,6 +261,8 @@ class _OperacionPagos:
             mensaje = "Esa cuota no existe en esta deuda."
             raise PagoInvalido(mensaje, campos={"cuota": mensaje})
         if cuota.pago is not None:
+            if o_su_mora and proposito is Proposito.PAGO and cuota.mora_pendiente > 0:
+                return deuda, cuota
             raise CuotaNoPagable("CUOTA_YA_PAGADA")
         mora = uow.moras.de_la_cuota(deuda.id, numero)
         vigente = mora is not None and mora.estado is not EstadoMora.RECHAZADA
@@ -310,7 +333,9 @@ class SubirComprobante(_OperacionPagos):
         with self._unidad() as uow:
             self._sin_bloqueo(uow, sesion)
             # Se comprueba antes de analizar: no se sube el voucher de una cuota que no se paga.
-            self._cuota_por_pagar(uow, sesion, deuda_id, cuota, bloquear=False, proposito=proposito)
+            self._cuota_por_pagar(
+                uow, sesion, deuda_id, cuota, bloquear=False, proposito=proposito, o_su_mora=True
+            )
             comprobante = self._guardar(
                 uow, sesion, gerente_id, deuda_id, cuota, contenido, tipo, nombre, examen.paginas
             )
@@ -376,6 +401,7 @@ class AnalizarComprobante:
         lector: LectorTexto,
         revisor: RevisorComprobantes,
         huellero: Huellero,
+        modo_prueba: Callable[[UUID], bool] | None = None,
     ) -> None:
         self._unidad = unidad
         self._reloj = reloj
@@ -386,6 +412,8 @@ class AnalizarComprobante:
         self._lector = lector
         self._revisor = revisor
         self._huellero = huellero
+        # En modo prueba se aceptan vouchers inventados: se revisan el monto y la fecha.
+        self._modo_prueba = modo_prueba or (lambda _gerente_id: False)
 
     def ejecutar(self, comprobante_id: UUID) -> EstadoComprobante | None:
         hoy = self._reloj().astimezone(self._zona).date()
@@ -431,6 +459,8 @@ class AnalizarComprobante:
         senales = [*reglas(datos, lectura, esperada, hoy), *senales]
         if veredicto := senal_veredicto(revision.veredicto, revision.motivos):
             senales.append(veredicto)
+        if self._modo_prueba(comprobante.gerente_id):
+            senales = relajar(senales, CONSERVAR_EN_PRUEBA)
         # La operación de una prueba no se reserva: el mismo voucher puede pagar la cuota.
         operacion = None if mora else self._operacion(datos)
         return self._concluir(comprobante_id, AnalisisComprobante(datos, tuple(senales)), operacion)
@@ -475,7 +505,8 @@ class AnalizarComprobante:
                 and cuenta_para_bloqueo(analisis.senales)
             )
             cuenta = uow.cuentas.rol_y_gerente(comprobante.subido_por)
-            if no_corresponde and cuenta and cuenta[0] is Rol.ASISTENTE:
+            prueba = self._modo_prueba(comprobante.gerente_id)
+            if no_corresponde and cuenta and cuenta[0] is Rol.ASISTENTE and not prueba:
                 uow.cuentas.bloquear_cuenta(comprobante.subido_por)
                 anotar_rechazo(
                     uow,
@@ -761,6 +792,25 @@ OMITIDA = Comprobacion(
 )
 
 
+def _comprobacion_mora(debida: MoraDelDia, pagada: Decimal, pendiente: Decimal) -> Comprobacion:
+    """Lo que se pagó de la mora diaria que se debía el día del pago."""
+    dias = f"{debida.dias} {'día' if debida.dias == 1 else 'días'}"
+    if not pendiente:
+        return Comprobacion(
+            "mora_diaria",
+            "Mora diaria",
+            ResultadoComprobacion.BIEN,
+            f"Se pagó {dias} tarde con su mora de {formatear_soles(pagada)}.",
+        )
+    return Comprobacion(
+        "mora_diaria",
+        "Mora diaria",
+        ResultadoComprobacion.AVISO,
+        f"Se pagó {dias} tarde: de {formatear_soles(debida.importe)} de mora se pagaron "
+        f"{formatear_soles(pagada)} y faltan {formatear_soles(pendiente)}, que quedan pendientes.",
+    )
+
+
 class RegistrarPago(_OperacionPagos):
     def ejecutar(
         self,
@@ -808,8 +858,15 @@ class RegistrarPago(_OperacionPagos):
                 [(c.datos, c.analisis.senales) for c in comprobantes if c.datos and c.analisis],
                 esperada,
             )
+            # Una fecha leída que no sirve (futura o ausente) no se usa: vale la de hoy.
+            fechas = [d.pagado_el for d in leidos if d.pagado_el and d.pagado_el <= hoy]
+            pagado_el = max(fechas, default=hoy)
+            debida = esperada.mora_debida(pagado_el)
             if omitir_verificacion:
-                importe, mora = self._sin_verificar(leidos, cuota.importe, esperada.mora)
+                importe, mora = self._sin_verificar(leidos, esperada, pagado_el)
+                if por_yapeo and debida.cobra and not mora:
+                    # Deconsta mismo envió la cuota con la mora del día.
+                    importe, mora = cuota.importe + debida.importe, debida.importe
                 lista = (OMITIDA_YAPE if por_yapeo else OMITIDA, *lista)
                 nivel = 0
             else:
@@ -817,10 +874,17 @@ class RegistrarPago(_OperacionPagos):
                     raise ComprobanteNoUsable("COMPROBANTE_FALLIDO")
                 self._combinan(comprobantes, leidos)
                 importe = sum((d.importe or Decimal("0") for d in leidos), Decimal("0"))
-                mora = self._suma_la_cuota(importe, cuota.importe, esperada.mora, len(comprobantes))
+                mora = self._suma_la_cuota(importe, esperada, pagado_el, len(comprobantes))
                 nivel = confianza(lista)
-            # Una fecha leída que no sirve (futura o ausente) no se usa: vale la de hoy.
-            fechas = [d.pagado_el for d in leidos if d.pagado_el and d.pagado_el <= hoy]
+            # La mora de un día más o uno menos cuenta como completa: no deja pendiente.
+            completa = esperada.mora_completa(importe, pagado_el)
+            pendiente = (
+                max(Decimal("0"), debida.importe - mora)
+                if debida.cobra and not completa
+                else Decimal("0")
+            )
+            if debida.cobra:
+                lista = (*lista, _comprobacion_mora(debida, mora, pendiente))
             pago = Pago(
                 id=uuid4(),
                 gerente_id=deuda.gerente_id,
@@ -830,13 +894,14 @@ class RegistrarPago(_OperacionPagos):
                 importe=importe,
                 comision=sum((d.comision or Decimal("0") for d in leidos), Decimal("0")),
                 lugar=leidos[0].lugar if leidos else None,
-                pagado_el=max(fechas, default=hoy),
+                pagado_el=pagado_el,
                 estado=EstadoPago.CONFIRMADO if gerente or por_yapeo else EstadoPago.POR_VERIFICAR,
                 confianza=nivel,
                 comprobaciones=lista,
                 registrado_en=self._reloj(),
                 comprobantes=tuple(c.id for c in comprobantes),
                 mora=mora,
+                mora_pendiente=pendiente,
             )
             uow.pagos.agregar(pago)
             uow.comprobantes.vincular(list(pago.comprobantes), pago.id)
@@ -896,12 +961,20 @@ class RegistrarPago(_OperacionPagos):
 
     @staticmethod
     def _sin_verificar(
-        leidos: list[DatosComprobante], cuota: Decimal, mora: Decimal | None
+        leidos: list[DatosComprobante], esperada: CuotaEsperada, pagado_el: date
     ) -> tuple[Decimal, Decimal]:
-        """Sin verificación, el pago es la cuota; con la mora aprobada solo si lo leído la suma."""
+        """Sin verificación, el pago es la cuota; con la mora (aprobada o la diaria de ese día)
+        solo si lo leído la suma."""
+        cuota, mora = esperada.importe, esperada.mora
         leido = sum((d.importe or Decimal("0") for d in leidos), Decimal("0"))
         if mora and leido == cuota + mora:
             return leido, mora
+        if esperada.mora_completa(leido, pagado_el):
+            return leido, leido - cuota
+        debida = esperada.mora_debida(pagado_el)
+        if debida.cobra and cuota < leido < cuota + debida.importe:
+            # Pagó parte de la mora: se cuenta y lo demás queda pendiente.
+            return leido, leido - cuota
         return cuota, Decimal("0")
 
     @staticmethod
@@ -919,18 +992,31 @@ class RegistrarPago(_OperacionPagos):
 
     @staticmethod
     def _suma_la_cuota(
-        importe: Decimal, cuota: Decimal, mora: Decimal | None, cantidad: int
+        importe: Decimal, esperada: CuotaEsperada, pagado_el: date, cantidad: int
     ) -> Decimal:
-        """Lo pagado es la cuota o, con una mora aprobada, la cuota con la mora. Devuelve lo
-        pagado por la mora."""
+        """Lo pagado es la cuota o, con una mora aprobada, la cuota con la mora. Con mora diaria,
+        la cuota con hasta la mora de ese día: lo que falte queda pendiente. Devuelve lo pagado
+        por la mora."""
+        cuota, aprobada = esperada.importe, esperada.mora
         if importe == cuota:
             return Decimal("0")
-        objetivo = cuota + (mora or Decimal("0"))
-        if importe == objetivo:
-            return objetivo - cuota
+        debida = esperada.mora_debida(pagado_el)
+        objetivo = cuota + (aprobada or debida.importe)
+        if importe == objetivo or esperada.mora_completa(importe, pagado_el):
+            return importe - cuota
+        if debida.cobra and cuota < importe < objetivo:
+            return importe - cuota
         pagado, esperado = formatear_soles(importe), formatear_soles(objetivo)
         suman = "Los vouchers suman" if cantidad > 1 else "El voucher paga"
-        con_mora = " con la mora aprobada" if mora else ""
+        con_mora = (
+            " con la mora aprobada" if aprobada else " con la mora del día" if debida.cobra else ""
+        )
+        if importe < cuota:
+            falta = formatear_soles(cuota - importe)
+            raise ImporteNoCoincide(
+                f"{suman} {pagado} y la cuota es {formatear_soles(cuota)}: falta {falta}. Si el "
+                "agente te la cobró por partes, sube los otros vouchers del mismo día."
+            )
         if importe < objetivo:
             falta = formatear_soles(objetivo - importe)
             raise ImporteNoCoincide(
@@ -987,6 +1073,102 @@ class RegistrarPago(_OperacionPagos):
             deuda_id=deuda.id,
             cuenta_id=pago.registrado_por,
         )
+
+
+class CompletarMora(_OperacionPagos):
+    def ejecutar(
+        self, sesion: SesionActiva, pago_id: UUID, comprobante_ids: list[UUID]
+    ) -> PagoConDetalle:
+        """Completa con otro voucher la mora diaria que faltó al pagar la cuota. El voucher se
+        subió para esa cuota y su análisis lo comparó con la mora pendiente: puede pagarla toda o
+        una parte, nunca más. Si la completa una asistente, el gerente recibe un aviso."""
+        ids = list(dict.fromkeys(comprobante_ids))
+        if not ids:
+            mensaje = "Sube el comprobante del pago de la mora."
+            raise PagoInvalido(mensaje, campos={"comprobantes": mensaje})
+        if len(ids) > MAXIMO_COMPROBANTES:
+            mensaje = f"Un pago se registra con hasta {MAXIMO_COMPROBANTES} vouchers."
+            raise PagoInvalido(mensaje, campos={"comprobantes": mensaje})
+        self._cupo(sesion)
+        usuario = sesion.usuario
+        avisos = Avisos(self._publicador)
+        with self._unidad() as uow:
+            self._sin_bloqueo(uow, sesion)
+            pago = uow.pagos.por_id(pago_id, bloquear=True)
+            if pago is None or pago.gerente_id != espacio_de(sesion):
+                raise PagoNoEncontrado()
+            deuda = uow.deudas.por_id(pago.deuda_id, bloquear=True)
+            if deuda is None:
+                raise PagoNoEncontrado()
+            if pago.estado is EstadoPago.DEVUELTO or pago.mora_pendiente <= 0:
+                raise CuotaNoPagable("SIN_MORA_PENDIENTE")
+            comprobantes = [
+                RegistrarPago._usable(uow, sesion, i, deuda.id, pago.cuota) for i in ids
+            ]
+            leidos = [c.datos for c in comprobantes if c.datos]
+            if len(leidos) != len(comprobantes):
+                raise ComprobanteNoUsable("COMPROBANTE_FALLIDO")
+            importe = sum((d.importe or Decimal("0") for d in leidos), Decimal("0"))
+            pendiente = pago.mora_pendiente
+            if importe > pendiente:
+                raise ImporteNoCoincide(
+                    f"El voucher paga {formatear_soles(importe)} y la mora pendiente es "
+                    f"{formatear_soles(pendiente)}. Quita el voucher que no corresponde."
+                )
+            pago.importe += importe
+            pago.mora += importe
+            pago.mora_pendiente = pendiente - importe
+            queda = (
+                f" Aún faltan {formatear_soles(pago.mora_pendiente)}."
+                if pago.mora_pendiente
+                else " La mora quedó completa."
+            )
+            pago.comprobaciones = (
+                *(c for c in pago.comprobaciones if c.codigo != "mora_diaria"),
+                Comprobacion(
+                    "mora_diaria",
+                    "Mora diaria",
+                    ResultadoComprobacion.AVISO
+                    if pago.mora_pendiente
+                    else ResultadoComprobacion.BIEN,
+                    f"Se completaron {formatear_soles(importe)} de mora con otro voucher.{queda}",
+                ),
+            )
+            pago.comprobantes = (*pago.comprobantes, *(c.id for c in comprobantes))
+            uow.pagos.completar_mora(pago)
+            uow.comprobantes.vincular([c.id for c in comprobantes], pago.id)
+            uow.auditoria.registrar(
+                EventoAuditoria(
+                    Accion.MORA_COMPLETADA,
+                    actor_id=usuario.id,
+                    cuenta_id=usuario.id,
+                    detalle={
+                        "pago_id": str(pago.id),
+                        "deuda_id": str(deuda.id),
+                        "cuota": pago.cuota,
+                        "importe": str(importe),
+                        "pendiente": str(pago.mora_pendiente),
+                    },
+                )
+            )
+            if usuario.rol is Rol.ASISTENTE:
+                avisos.guardar(
+                    uow.notificaciones,
+                    nueva_notificacion(
+                        deuda.gerente_id,
+                        TipoNotificacion.MORA_COMPLETADA,
+                        f"pago:{pago.id}:mora:{comprobantes[0].id}",
+                        "Tu asistente completó una mora",
+                        f"Sumó {formatear_soles(importe)} de mora al pago de «{deuda.concepto}» "
+                        f"con otro voucher.{queda} Revísalo en el pago.",
+                        self._reloj(),
+                        deuda_id=deuda.id,
+                        cuenta_id=usuario.id,
+                    ),
+                )
+            nombre = _nombre(uow, usuario.id, {})
+        avisos.enviar()
+        return PagoConDetalle(pago, deuda.concepto, nombre)
 
 
 class ListarPagos(_OperacionPagos):

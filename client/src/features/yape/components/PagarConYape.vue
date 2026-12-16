@@ -28,8 +28,16 @@ import type { DestinoYape, MedioPago, PasoYapeo, Yapeo } from '../types'
  * pago corre en el celular del gerente; al terminar, su constancia ya es el voucher de la cuota: se
  * espera su revisión y el pago se registra confirmado.
  */
-const props = defineProps<{ deudaId: string; cuota?: number }>()
-const emit = defineEmits<{ pagado: [pago: Pago] }>()
+/** Con `inmediato` (registrar y pagar en un solo paso), el pago empieza solo si el destino está
+ * listo, sin esperar a que se toque «Pagar». */
+/** Con `soloDialogo` (desde la jornada) no se muestra la tarjeta: solo el diálogo del pago. */
+const props = defineProps<{
+  deudaId: string
+  cuota?: number
+  inmediato?: boolean
+  soloDialogo?: boolean
+}>()
+const emit = defineEmits<{ pagado: [pago: Pago]; cerrado: []; 'no-disponible': [motivo: string] }>()
 
 type Etapa = Exclude<PasoYapeo, 'fallido'> | 'verificando' | 'registrando' | 'pagado'
 
@@ -209,9 +217,22 @@ function cerrar() {
   } else if (sinEnviar.value) {
     void revisar()
   }
+  emit('cerrado')
 }
 
-onMounted(revisar)
+onMounted(async () => {
+  await revisar()
+  if (props.inmediato && listo.value) void pagar()
+  else if (props.soloDialogo)
+    emit(
+      'no-disponible',
+      !destino.value
+        ? 'Esta deuda no se puede pagar con un botón: sube el voucher del pago.'
+        : !destino.value.conectado
+          ? 'El servicio de pagos no está disponible ahora. Inténtalo en un momento o sube el voucher.'
+          : 'Tu gerente aún no configuró cómo pagar a este proveedor. Sube el voucher del pago.',
+    )
+})
 onBeforeUnmount(() => {
   vigente = false
   if (vista.value) URL.revokeObjectURL(vista.value)
@@ -220,7 +241,7 @@ onBeforeUnmount(() => {
 
 <template>
   <section
-    v-if="destino"
+    v-if="destino && !soloDialogo"
     class="mb-6 rounded-xl border border-borde bg-white p-4 text-left"
     aria-labelledby="titulo-yape"
   >

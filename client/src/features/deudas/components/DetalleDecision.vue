@@ -117,13 +117,18 @@ function confirmarMotivo(texto: string) {
     :aria-labelledby="`deuda-${deuda.id}`"
   >
     <div>
-      <VistaDocumento
-        :documento-id="deuda.documento_id"
-        :tipo="deuda.documento?.tipo_archivo ?? 'application/pdf'"
-        :titulo="`Documento de ${deuda.concepto}`"
-      />
-      <p class="mt-3 text-center text-[11px] text-secundario">
-        {{ TIPOS_DOCUMENTO[deuda.tipo_documento] }} que subió {{ deuda.registrada_por.nombre }}
+      <template v-if="deuda.documento_id">
+        <VistaDocumento
+          :documento-id="deuda.documento_id"
+          :tipo="deuda.documento?.tipo_archivo ?? 'application/pdf'"
+          :titulo="`Documento de ${deuda.concepto}`"
+        />
+        <p class="mt-3 text-center text-[11px] text-secundario">
+          {{ TIPOS_DOCUMENTO[deuda.tipo_documento] }} que subió {{ deuda.registrada_por.nombre }}
+        </p>
+      </template>
+      <p v-else class="rounded-[10px] bg-fondo p-4 text-center text-[12px] text-secundario">
+        Registrada sin foto por {{ deuda.registrada_por.nombre }}.
       </p>
       <div v-if="deuda.documento" class="mt-5">
         <ResultadoAnalisis :documento="deuda.documento" :revisando="false" />

@@ -124,7 +124,7 @@ describe('FormularioDeuda', () => {
     vi.setSystemTime(new Date(2026, 9, 21, 12))
     try {
       const formulario = montar()
-      expect(formulario.text()).not.toContain('mora')
+      expect(formulario.text()).not.toContain('si cobra mora')
 
       await formulario.get('#vence-el').setValue('2026-10-10')
 
@@ -149,6 +149,27 @@ describe('FormularioDeuda', () => {
     )
 
     expect(formulario.get('input[type="checkbox"]').element).toHaveProperty('checked', true)
+    expect(formulario.text()).toContain('2 cuotas')
+    expect(formulario.text()).toMatch(/S\/\s712\.75/)
+  })
+
+  it('en el registro simple, con foto, el cronograma conserva sus cuotas', () => {
+    const formulario = mount(FormularioDeuda, {
+      props: {
+        documento: documento({
+          ...PROPUESTA,
+          tipo: 'cronograma',
+          cuotas: [
+            { numero: 1, vence_el: '2026-11-15', importe: '350.00' },
+            { numero: 2, vence_el: '2026-12-15', importe: '362.75' },
+          ],
+        }),
+        rol: 'asistente',
+        opciones: { simple: true, pago_celular: false, proveedores: [] },
+      },
+      attachTo: document.body,
+    })
+
     expect(formulario.text()).toContain('2 cuotas')
     expect(formulario.text()).toMatch(/S\/\s712\.75/)
   })

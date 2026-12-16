@@ -1,6 +1,7 @@
-"""Quién cobra cada deuda, para mostrarlo en listas y reportes. Descifra solo el análisis del
-documento de cada deuda y, si su emisor tiene el RUC de un proveedor registrado (aunque esté
-archivado: lo ya pagado se le pagó a él), el nombre de ese proveedor."""
+"""Quién cobra cada deuda, para mostrarlo en listas y reportes. Si al registrarla se eligió un
+proveedor, es él. Si no, se descifra solo el análisis del documento de cada deuda y, si su emisor
+tiene el RUC de un proveedor registrado (aunque esté archivado: lo ya pagado se le pagó a él), se
+usa el nombre de ese proveedor. Una deuda sin documento ni proveedor no tiene entidad."""
 
 from collections.abc import Iterable
 from dataclasses import replace
@@ -17,11 +18,13 @@ from app.proveedores.infraestructura.persistencia import RepositorioProveedoresS
 
 
 class FilaConDocumento(Protocol):
-    """Una fila que trae la deuda y el análisis cifrado de su documento."""
+    """Una fila que trae la deuda, el análisis cifrado de su documento (si lo tiene) y el
+    proveedor elegido al registrarla (si se eligió)."""
 
     deuda_id: UUID
-    documento_id: UUID
+    documento_id: UUID | None
     analisis_cifrado: bytes | None
+    proveedor_id: UUID | None
 
 
 def entidades_de(
@@ -32,8 +35,12 @@ def entidades_de(
 ) -> dict[UUID, Entidad]:
     """La entidad de cada deuda de `filas` que la tiene; las demás no aparecen."""
     leidas: dict[UUID, Entidad] = {}
+    elegidos: dict[UUID, UUID] = {}
     for fila in filas:
-        if fila.deuda_id in leidas or not fila.analisis_cifrado:
+        if fila.proveedor_id is not None:
+            elegidos.setdefault(fila.deuda_id, fila.proveedor_id)
+            continue
+        if fila.deuda_id in leidas or not fila.analisis_cifrado or not fila.documento_id:
             continue
         analisis = analisis_de_json(
             cifrador.descifrar(fila.analisis_cifrado, contexto("analisis", fila.documento_id))
@@ -47,9 +54,15 @@ def entidades_de(
     for ruc in {e.ruc for e in leidas.values() if e.ruc}:
         proveedor = proveedores.por_ruc(gerente_id, cifrador.huella(huella_ruc(ruc)))
         nombres[ruc] = proveedor.nombre if proveedor else None
-    return {
+    entidades = {
         deuda_id: replace(entidad, nombre=nombre, proveedor=True)
         if entidad.ruc and (nombre := nombres.get(entidad.ruc))
         else entidad
         for deuda_id, entidad in leidas.items()
     }
+    for deuda_id, proveedor_id in elegidos.items():
+        proveedor = proveedores.por_id(gerente_id, proveedor_id)
+        if proveedor is not None:
+            ruc = proveedor.datos.ruc
+            entidades[deuda_id] = Entidad(f"ruc:{ruc}", proveedor.nombre, ruc, proveedor=True)
+    return entidades

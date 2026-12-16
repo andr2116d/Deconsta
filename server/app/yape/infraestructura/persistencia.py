@@ -168,6 +168,16 @@ class CuentasBancoSql:
             return None
         return self._cifrador.descifrar(cifrada, contexto_tarjeta("clave", gerente_id))
 
+    def tarjeta_registrada(self, gerente_id: UUID) -> bool:
+        with self._motor.connect() as conexion:
+            return (
+                conexion.execute(
+                    text("SELECT 1 FROM tarjeta_pago WHERE gerente_id = :gerente_id"),
+                    {"gerente_id": gerente_id},
+                ).first()
+                is not None
+            )
+
     def origen_tarjeta(self, gerente_id: UUID) -> OrigenTarjeta | None:
         with self._motor.connect() as conexion:
             cifrada = conexion.execute(

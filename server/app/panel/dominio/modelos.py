@@ -11,7 +11,7 @@ devolvió su último pago; cuántos le devolvieron y lo suyo que espera al geren
 Las cuotas que faltan pagar son, como en «Por pagar», las del mes en curso y las atrasadas.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
@@ -60,6 +60,30 @@ class CuotaProxima:
     # Cuándo se registró la deuda y quién la cobra (nulo: el documento no lo dice).
     registrada_en: datetime | None = None
     entidad: str | None = None
+    # La mora diaria pactada (porcentaje) y la de hoy, con los días de atraso que cuenta.
+    mora_diaria: Decimal | None = None
+    mora: Decimal = Decimal("0")
+    mora_dias: int = 0
+    # La cobra un proveedor registrado: la asistente la paga con un botón, sin subir voucher.
+    de_proveedor: bool = False
+
+    @property
+    def total(self) -> Decimal:
+        return self.importe + self.mora
+
+
+@dataclass(frozen=True)
+class MoraPendiente:
+    """Una cuota pagada a la que le faltó mora diaria: se completa con otro voucher."""
+
+    pago_id: UUID
+    deuda_id: UUID
+    concepto: str
+    categoria_id: UUID | None
+    cuota: int
+    cuotas: int
+    pendiente: Decimal
+    pagado_el: date
 
 
 @dataclass(frozen=True)
@@ -88,6 +112,7 @@ class PanelGerente:
     # Lo que falta pagar, de la que vence antes a la que vence después.
     cuotas: list[CuotaProxima]
     mes: CifrasMes
+    moras_pendientes: list[MoraPendiente] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -101,3 +126,4 @@ class PanelAsistente:
     cuotas: list[CuotaProxima]
     # Sobre este importe, lo que registre espera la autorización; None: sin límite.
     limite: Decimal | None
+    moras_pendientes: list[MoraPendiente] = field(default_factory=list)

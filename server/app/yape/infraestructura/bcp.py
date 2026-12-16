@@ -512,7 +512,8 @@ class CelularBcp(Android[PantallaBcp]):
         avance: Callable[[Paso], None],
     ) -> Constancia:
         """Transfiere el importe a la cuenta del BCP del proveedor, si está a nombre de alguno de
-        `titulares`, desde la cuenta `origen` del gerente. `clave` es su clave de internet; `pin`
+        `titulares` (sin titulares, en modo prueba, no se comprueba), desde la cuenta `origen` del
+        gerente. `clave` es su clave de internet; `pin`
         desbloquea el celular. Si algo falla antes de enviar, el BCP se cierra."""
         try:
             return self._transferir(cuenta, importe, titulares, origen, clave, pin, avance)
@@ -747,7 +748,9 @@ class CelularBcp(Android[PantallaBcp]):
         avance(Paso.ABRIENDO)
         self._exigir_conectado()
         self._empezar()
-        self._preparar(pin, PAQUETE_BCP)
+        # Sin clave ni PIN (modo prueba, solo con la tarjeta): los de la configuración.
+        clave = clave or self._pin_respaldo or ""
+        self._preparar(pin or self._pin_respaldo or "", PAQUETE_BCP)
         self._abrir(
             PAQUETE_BCP,
             lambda p: p.de_bcp,
@@ -914,13 +917,14 @@ class CelularBcp(Android[PantallaBcp]):
             "CUENTA_DESTINO_INVALIDA",
             f"El BCP no aceptó la cuenta que termina en {cuenta[-4:]}: no se envió nada.",
         )
-        titular = pantalla.titular
-        if not titular:
+        titular = pantalla.titular or ""
+        # Sin titulares (modo prueba) se transfiere sin comprobar a nombre de quién está.
+        if titulares and not titular:
             raise self._fallar_sin_envio(
                 "TITULAR_NO_VISIBLE",
                 "El BCP no mostró a nombre de quién está la cuenta: no se envió nada.",
             )
-        if not titular_coincide(titular, titulares):
+        if titulares and not titular_coincide(titular, titulares):
             raise self._fallar_sin_envio(
                 "TITULAR_NO_COINCIDE",
                 f"La cuenta que termina en {cuenta[-4:]} está a nombre de «{titular}», no del "
@@ -944,7 +948,8 @@ class CelularBcp(Android[PantallaBcp]):
                 "ORIGEN_NO_VISIBLE",
                 "El BCP no mostró desde qué cuenta sale el dinero: no se envió nada.",
             )
-        if not origen.endswith(ultimos):
+        # Sin origen (modo prueba, solo con la tarjeta) sale de la cuenta que proponga el BCP.
+        if origen and not origen.endswith(ultimos):
             raise self._fallar_sin_envio(
                 "ORIGEN_NO_COINCIDE",
                 f"El BCP propone pagar desde la cuenta que termina en {ultimos}, no desde la "

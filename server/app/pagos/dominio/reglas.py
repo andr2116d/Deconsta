@@ -25,6 +25,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.deudas.dominio.modelos import LugarPago
+from app.deudas.dominio.mora import MoraDelDia, formatear_tasa, mora_al, moras_aceptables
 from app.documentos.dominio.analisis import (
     CONFIANZA_MINIMA,
     MINIMO_CARACTERES,
@@ -46,6 +47,18 @@ DATOS_A_MANO = "DATOS_A_MANO"
 ILEGIBLES = frozenset({"COMPROBANTE_ILEGIBLE", "SIN_IMPORTE", "SIN_FECHA"})
 # Con riesgo alto, pero no es un intento de pasar un comprobante que no corresponde.
 NO_CUENTAN = frozenset({"POSIBLE_MORA"})
+# En modo prueba un voucher inventado se acepta, pero se siguen revisando el monto y la fecha.
+CONSERVAR_EN_PRUEBA = ILEGIBLES | frozenset(
+    {
+        "MONTO_MENOR",
+        "MONTO_MAYOR",
+        "POSIBLE_MORA",
+        "FECHA_FUTURA",
+        "FECHA_ANTERIOR_A_LA_DEUDA",
+        "OTRA_MONEDA",
+        "COMPROBANTE_REPETIDO",
+    }
+)
 # Palabras que no distinguen a una empresa: «Hidrandina S.A.» y «HIDRANDINA» son la misma.
 PALABRAS_SOCIETARIAS = frozenset(
     {"sa", "saa", "sac", "srl", "eirl", "sociedad", "anonima", "abierta", "cerrada", "empresa",
@@ -73,6 +86,27 @@ class CuotaEsperada:
     vencida: bool
     # La mora aprobada de la cuota: el pago puede incluirla.
     mora: Decimal | None = None
+    # La mora diaria pactada y el vencimiento de la cuota: el voucher puede traer la mora que se
+    # debía el día en que se pagó; lo que falte queda pendiente.
+    mora_diaria: Decimal | None = None
+    vence_el: date | None = None
+    # Se completa la mora que quedó pendiente al pagar la cuota: `importe` es esa mora.
+    saldo_mora: bool = False
+
+    def mora_debida(self, pagado_el: date | None) -> MoraDelDia:
+        """La mora diaria que se debía el día del pago; sin mora pactada, cero."""
+        if self.vence_el is None or pagado_el is None or self.saldo_mora:
+            return MoraDelDia(0, Decimal("0"))
+        return mora_al(self.importe, self.mora_diaria, self.vence_el, pagado_el)
+
+    def mora_completa(self, pagado: Decimal, pagado_el: date | None) -> bool:
+        """Lo pagado de más es la mora diaria de ese día, contando un día más o uno menos."""
+        if not self.mora_diaria or self.vence_el is None or pagado_el is None:
+            return False
+        extra = pagado - self.importe
+        return extra > 0 and extra in moras_aceptables(
+            self.importe, self.mora_diaria, self.vence_el, pagado_el
+        )
 
 
 def _senal(capa: Capa, codigo: str, detalle: str, riesgo: Riesgo) -> Senal:
@@ -124,14 +158,41 @@ def mismo_codigo(leido: str, esperado: str) -> bool:
 
 def _importe(senales: list[Senal], datos: DatosComprobante, esperada: CuotaEsperada) -> None:
     """Vale la cuota y, con una mora aprobada, también la cuota con la mora: la empresa pudo no
-    cobrarla al final."""
+    cobrarla al final. Con mora diaria, vale la cuota con la mora que se debía el día del pago y,
+    si trae menos mora, la diferencia queda pendiente."""
     importe = datos.importe
     assert importe is not None
-    objetivo = esperada.importe + (esperada.mora or Decimal("0"))
-    if importe in (esperada.importe, objetivo):
+    debida = esperada.mora_debida(datos.pagado_el)
+    extra = esperada.mora or debida.importe
+    objetivo = esperada.importe + extra
+    if importe in (esperada.importe, objetivo) or esperada.mora_completa(importe, datos.pagado_el):
+        if debida.cobra and importe == esperada.importe:
+            senales.append(_senal_mora_pendiente(importe, esperada, debida))
+        return
+    if debida.cobra and esperada.importe < importe < objetivo:
+        senales.append(_senal_mora_pendiente(importe, esperada, debida))
+        return
+    if esperada.saldo_mora and 0 < importe < objetivo:
+        # La mora pendiente se puede completar por partes: lo que falte sigue pendiente.
+        senales.append(
+            _senal(
+                Capa.IA,
+                "MORA_PARCIAL",
+                f"Este voucher paga {formatear_soles(importe)} de los "
+                f"{formatear_soles(objetivo)} de mora pendiente: el resto seguirá pendiente.",
+                Riesgo.BAJO,
+            )
+        )
         return
     pagado, total = formatear_soles(importe), formatear_soles(objetivo)
-    con_mora = " con la mora aprobada" if esperada.mora else ""
+    con_mora = (
+        " con la mora aprobada"
+        if esperada.mora
+        else f" con {debida.dias} {'día' if debida.dias == 1 else 'días'} de mora"
+        if debida.cobra
+        else ""
+    )
+    que = "la mora pendiente" if esperada.saldo_mora else "la cuota"
     if importe < objetivo:
         if datos.lugar is LugarPago.AGENTE:
             senales.append(
@@ -148,14 +209,14 @@ def _importe(senales: list[Senal], datos: DatosComprobante, esperada: CuotaEsper
             _senal(
                 Capa.IA,
                 "MONTO_MENOR",
-                f"El voucher paga {pagado} y la cuota es {total}{con_mora}. Sube el comprobante "
-                "del pago completo de esta cuota.",
+                f"El voucher paga {pagado} y {que} es {total}{con_mora}. Sube el comprobante "
+                f"del pago completo de {'esa mora' if esperada.saldo_mora else 'esta cuota'}.",
                 Riesgo.ALTO,
             )
         )
         return
     diferencia = formatear_soles(importe - objetivo)
-    if esperada.vencida and not esperada.mora:
+    if esperada.vencida and not extra and not esperada.mora_diaria:
         senales.append(
             _senal(
                 Capa.IA,
@@ -171,10 +232,28 @@ def _importe(senales: list[Senal], datos: DatosComprobante, esperada: CuotaEsper
         _senal(
             Capa.IA,
             "MONTO_MAYOR",
-            f"El voucher paga {pagado} y la cuota es {total}{con_mora}. Si incluye una comisión, "
+            f"El voucher paga {pagado} y {que} es {total}{con_mora}. Si incluye una comisión, "
             "debe figurar aparte en el voucher.",
             Riesgo.ALTO,
         )
+    )
+
+
+def _senal_mora_pendiente(importe: Decimal, esperada: CuotaEsperada, debida: MoraDelDia) -> Senal:
+    """Se pagó la cuota con menos mora de la que se debía ese día: no se rechaza, la diferencia
+    queda pendiente."""
+    assert esperada.mora_diaria is not None
+    total = esperada.importe + debida.importe
+    dias = f"{debida.dias} {'día' if debida.dias == 1 else 'días'}"
+    tasa = formatear_tasa(esperada.mora_diaria)
+    pagado, falta = formatear_soles(importe), formatear_soles(total - importe)
+    return _senal(
+        Capa.IA,
+        "MORA_PENDIENTE",
+        f"Se pagó {dias} después del vencimiento: con la mora de {tasa} diario se debían "
+        f"{formatear_soles(total)}. El voucher paga {pagado}: faltan {falta} de mora, que "
+        "quedan pendientes.",
+        Riesgo.BAJO,
     )
 
 
@@ -262,7 +341,8 @@ def _contraste(
                 Riesgo.MEDIO,
             )
         )
-    if datos.lugar and datos.lugar not in esperada.lugares:
+    # Sin lugares marcados (registro simple), cualquier lugar sirve.
+    if datos.lugar and esperada.lugares and datos.lugar not in esperada.lugares:
         senales.append(
             _senal(
                 Capa.IA,

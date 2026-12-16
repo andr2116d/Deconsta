@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.acceso.infraestructura.http.esquemas import enmascarar, exigir
 from app.core.esquemas import Entrada
+from app.reglas.aplicacion.modo_prueba import EstadoModoPrueba
 from app.reglas.aplicacion.reglas import DocumentoPorEvaluar, NuevoTitular, ReglasDelEspacio
 from app.reglas.dominio.evaluacion import Evaluacion, MotivoAutorizacion
 from app.reglas.dominio.titulares import MAXIMO_TITULARES, TipoDocumentoTitular, TitularAutorizado
@@ -132,3 +133,19 @@ class EvaluacionSalida(BaseModel):
             motivos=[MotivoSalida(codigo=m.codigo, detalle=m.detalle) for m in evaluacion.motivos],
             titular_reconocido=evaluacion.titular_reconocido,
         )
+
+
+class ModoPruebaEntrada(Entrada):
+    activo: bool
+
+
+class ModoPruebaSalida(BaseModel):
+    """Con el modo prueba activo no se comprueba a nombre de quién están las cuentas y se
+    aceptan documentos y vouchers inventados (se revisan el monto y la fecha)."""
+
+    activo: bool
+    desde: datetime | None
+
+    @classmethod
+    def desde_estado(cls, estado: EstadoModoPrueba) -> "ModoPruebaSalida":
+        return cls(activo=estado.activo, desde=estado.desde)
