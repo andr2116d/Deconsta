@@ -126,7 +126,7 @@ describe('RegistrarPagoView', () => {
     document.body.innerHTML = ''
   })
 
-  it('con un voucher que cubre la cuota registra el pago y lo envía al gerente', async () => {
+  it('con un voucher que cubre la cuota registra el pago', async () => {
     const api = simularApi({ ...SUBIDO, estado: 'listo', lectura: lectura('182.40') })
     const vista = await montar()
     expect(boton(vista).attributes('disabled')).toBeDefined()
@@ -146,7 +146,8 @@ describe('RegistrarPagoView', () => {
       cuota: 1,
       comprobantes: ['c1'],
     })
-    expect(vista.text()).toContain('Pago enviado a tu gerente.')
+    expect(vista.text()).toContain('Pago registrado.')
+    expect(vista.text()).not.toMatch(/verific/i)
     // A la asistente no se le muestra la confianza: es para el gerente.
     expect(vista.text()).not.toContain('88')
   })

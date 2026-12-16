@@ -95,7 +95,8 @@ describe('PagosCuentaView: la tarjeta', () => {
     const envoltorio = await montar()
 
     expect(envoltorio.text()).not.toContain('Clave de internet')
-    expect(envoltorio.text()).toContain('no se pide tu clave de internet')
+    // Sin avisos del modo prueba: no debe notarse.
+    expect(envoltorio.text()).not.toMatch(/modo prueba/i)
     const campos = envoltorio.findAll('form input')
     await campos[0]!.setValue('4111 1111 1111 4455')
     await campos[1]!.setValue('1230')

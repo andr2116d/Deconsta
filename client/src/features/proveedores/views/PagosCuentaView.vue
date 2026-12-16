@@ -317,13 +317,6 @@ onBeforeUnmount(ocultar)
                   : 'Estamos verificando que la tarjeta esté a tu nombre.'
               }}
             </p>
-            <p
-              v-if="modoPrueba.activo"
-              class="rounded-[7px] bg-aviso-fondo px-3 py-2 text-[12px] text-aviso sm:col-span-2"
-            >
-              Modo prueba: no se pide tu clave de internet ni se verifica la tarjeta. El servicio de
-              pagos usa la clave que tiene configurada.
-            </p>
             <div class="flex flex-col-reverse gap-2 sm:col-span-2 sm:flex-row sm:justify-end">
               <BaseBoton
                 v-if="tarjeta"

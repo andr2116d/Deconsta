@@ -99,6 +99,7 @@ function nota(c: CuotaPanel) {
     />
 
     <section
+      v-if="!opciones.simple"
       class="flex flex-col gap-2 rounded-[14px] bg-white p-4 text-[13px] sm:flex-row sm:items-center sm:justify-between"
     >
       <p class="flex items-start gap-2">

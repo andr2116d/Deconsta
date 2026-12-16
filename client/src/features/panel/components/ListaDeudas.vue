@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 
 import { diasEntre } from '@/features/calendario/fechas'
@@ -16,8 +16,7 @@ import type { CuotaPanel } from '../types'
 /**
  * Las deudas por pagar en una lista: qué es, a quién se le paga, cuánto, cuándo vence, cuántos días
  * pasaron desde que venció (o faltan), y cuándo se registró. Cada fila lleva a registrar su pago.
- * Encima, un filtro por vencimiento (vencidas, de hoy, por vencer en 7 días y el resto) que dice
- * cuánto suma cada grupo. `nota`: una línea más bajo el concepto, como el pedido o la devolución
+ * `nota`: una línea más bajo el concepto, como el pedido o la devolución
  * de un pago.
  */
 const props = defineProps<{
@@ -40,71 +39,8 @@ const detalleMora = (c: CuotaPanel) =>
 
 const router = useRouter()
 
-type Filtro = 'todas' | Urgencia
-
-/** Cada filtro con sus colores: el punto, la tarjeta elegida y su importe. */
-const FILTROS: {
-  clave: Filtro
-  etiqueta: string
-  vacio: string
-  punto: string
-  elegida: string
-  importe: string
-}[] = [
-  {
-    clave: 'todas',
-    etiqueta: 'Todas',
-    vacio: '',
-    punto: 'bg-acento',
-    elegida: 'border-acento bg-rosa-suave ring-1 ring-acento',
-    importe: 'text-acento',
-  },
-  {
-    clave: 'vencido',
-    etiqueta: 'Vencidas',
-    vacio: 'Nada vencido. Todo lo que pasó su fecha ya está pagado.',
-    punto: 'bg-error',
-    elegida: 'border-error bg-error-fondo ring-1 ring-error',
-    importe: 'text-error',
-  },
-  {
-    clave: 'hoy',
-    etiqueta: 'Vencen hoy',
-    vacio: 'Hoy no vence ninguna deuda.',
-    punto: 'bg-aviso',
-    elegida: 'border-aviso bg-aviso-fondo ring-1 ring-aviso',
-    importe: 'text-aviso',
-  },
-  {
-    clave: 'semana',
-    etiqueta: 'Por vencer',
-    vacio: 'Nada vence en los próximos 7 días.',
-    punto: 'bg-acento/60',
-    elegida: 'border-acento bg-rosa-suave ring-1 ring-acento',
-    importe: 'text-acento',
-  },
-  {
-    clave: 'mes',
-    etiqueta: 'Más adelante',
-    vacio: 'Nada más vence este mes.',
-    punto: 'bg-control',
-    elegida: 'border-control bg-fondo ring-1 ring-control',
-    importe: 'text-tinta',
-  },
-]
-const NOTAS: Record<Filtro, string> = {
-  todas: 'Lo que falta pagar',
-  vencido: 'Ya pasó su fecha',
-  hoy: 'Hasta el fin del día',
-  semana: 'En los próximos 7 días',
-  mes: 'El resto del mes',
-}
-
-const filtro = ref<Filtro>('todas')
-const delFiltro = (clave: Filtro) =>
-  clave === 'todas' ? props.cuotas : props.cuotas.filter((c) => urgencia(c, props.hoy) === clave)
-const visibles = computed(() => delFiltro(filtro.value))
-const elegido = computed(() => FILTROS.find((f) => f.clave === filtro.value) ?? FILTROS[0]!)
+// Solo lo que falta pagar: lo del mes y lo vencido, sin filtros ni tarjetas de cifras.
+const visibles = computed(() => props.cuotas)
 
 /** La franja a la izquierda de cada fila: roja si venció, ámbar si vence hoy. */
 const FRANJAS: Partial<Record<Urgencia, string>> = {
@@ -140,48 +76,6 @@ const pagar = (c: CuotaPanel) => ({
 
 <template>
   <div class="flex flex-col gap-4">
-    <div
-      v-if="cuotas.length"
-      role="group"
-      aria-label="Filtrar por vencimiento"
-      class="-mx-1 flex snap-x gap-2.5 overflow-x-auto px-1 pb-1 lg:mx-0 lg:grid lg:grid-cols-5 lg:overflow-visible lg:px-0 lg:pb-0"
-    >
-      <button
-        v-for="f in FILTROS"
-        :key="f.clave"
-        type="button"
-        :aria-pressed="filtro === f.clave"
-        class="min-w-[156px] shrink-0 cursor-pointer snap-start rounded-[14px] border bg-white px-4 py-3.5 text-left transition duration-200 outline-offset-2 focus-visible:outline-2 focus-visible:outline-acento motion-reduce:transition-none lg:min-w-0"
-        :class="[
-          filtro === f.clave
-            ? f.elegida
-            : 'border-borde hover:-translate-y-0.5 hover:border-control hover:shadow-[0_8px_20px_#30233014]',
-          delFiltro(f.clave).length ? '' : 'opacity-60',
-        ]"
-        @click="filtro = f.clave"
-      >
-        <span class="flex items-center justify-between gap-2">
-          <span class="flex items-center gap-2 text-[12px] font-extrabold">
-            <i aria-hidden="true" class="size-2 rounded-full" :class="f.punto" />
-            {{ f.etiqueta }}
-          </span>
-          <span
-            class="grid min-w-6 place-items-center rounded-full px-1.5 text-[11px] leading-5 font-extrabold"
-            :class="filtro === f.clave ? 'bg-white' : 'bg-fondo text-secundario'"
-          >
-            {{ delFiltro(f.clave).length }}
-          </span>
-        </span>
-        <strong
-          class="mt-2 block text-[19px] leading-none font-extrabold tracking-[-0.02em] tabular-nums"
-          :class="delFiltro(f.clave).length ? f.importe : 'text-secundario'"
-        >
-          {{ formatearSoles(sumar(delFiltro(f.clave))) }}
-        </strong>
-        <span class="mt-1 block text-[11px] text-secundario">{{ NOTAS[f.clave] }}</span>
-      </button>
-    </div>
-
     <section
       aria-labelledby="titulo-lista-deudas"
       class="overflow-hidden rounded-[16px] border border-borde bg-white"
@@ -190,12 +84,6 @@ const pagar = (c: CuotaPanel) => ({
         <h2 id="titulo-lista-deudas" class="flex items-center gap-2 text-[17px] font-extrabold">
           <BaseIcono nombre="lista" class="size-4 text-acento" />
           {{ titulo }}
-          <span
-            v-if="filtro !== 'todas'"
-            class="rounded-full bg-fondo px-2.5 py-0.5 text-[12px] font-bold text-secundario"
-          >
-            {{ elegido.etiqueta }}
-          </span>
         </h2>
         <span v-if="visibles.length" class="text-[13px] font-extrabold text-secundario">
           {{ visibles.length }} {{ visibles.length === 1 ? 'deuda' : 'deudas' }},
@@ -347,16 +235,8 @@ const pagar = (c: CuotaPanel) => ({
           <BaseIcono nombre="check" class="size-6" />
         </span>
         <p class="max-w-[44ch] text-[14px] font-bold">
-          {{ cuotas.length ? elegido.vacio : vacio }}
+          {{ vacio }}
         </p>
-        <button
-          v-if="cuotas.length"
-          type="button"
-          class="cursor-pointer text-[13px] font-bold text-acento hover:underline"
-          @click="filtro = 'todas'"
-        >
-          Ver todas
-        </button>
       </div>
     </section>
   </div>
