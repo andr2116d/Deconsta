@@ -574,7 +574,7 @@ class Contenedor:
             listar_deudas=ListarDeudas(*deudas),
             consultar_deuda=ConsultarDeuda(*deudas),
             opciones_registro=ConsultarOpcionesRegistro(
-                BuscadorProveedoresSql(motor, cifrador), config.registro_simple
+                BuscadorProveedoresSql(motor, cifrador), config.registro_simple, deudas[0]
             ),
             consultar_calendario=ConsultarCalendario(*deudas),
             autorizar_deuda=AutorizarDeuda(*deudas),

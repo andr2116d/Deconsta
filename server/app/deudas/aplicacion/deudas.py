@@ -51,7 +51,7 @@ from app.notificaciones.dominio.modelos import (
     nueva_notificacion,
 )
 from app.notificaciones.dominio.puertos import PublicadorAvisos
-from app.proveedores.dominio.modelos import ProveedorDetectado
+from app.proveedores.dominio.modelos import ProveedorDetectado, solo_digitos
 from app.proveedores.dominio.puertos import BuscadorProveedores
 from app.reglas.aplicacion.reglas import identidades
 from app.reglas.dominio.importes import formatear_soles
@@ -190,8 +190,10 @@ class RegistrarDeuda(_OperacionDeudas):
     ) -> None:
         super().__init__(unidad, reloj, publicador, limitador, limite, zona)
         self._proveedores = proveedores
-        # La foto es opcional, los lugares de pago también y nada espera autorización: ni por el
-        # titular ni por el límite. Lo demás (documento alterado o repetido) se sigue revisando.
+        # La foto es opcional, los lugares de pago también y nada espera autorización del
+        # gerente: ni por el titular, ni por el límite, ni por un documento dudoso o datos
+        # corregidos (decisión de producto para la demo). El documento alterado, repetido o que
+        # no es una deuda se sigue rechazando al analizarlo.
         self._simple = registro_simple
 
     def ejecutar(self, sesion: SesionActiva, nueva: NuevaDeuda) -> DeudaRegistrada:
@@ -244,7 +246,11 @@ class RegistrarDeuda(_OperacionDeudas):
                     limite=regla.limite_importe if regla else None,
                     identidades=identidades(uow, gerente_id),
                     corregidos=corregidos,
-                    proveedor_registrado=proveedor is not None,
+                    # Elegido a mano, solo cuenta si su RUC es el leído del documento: si no,
+                    # bastaría elegir cualquier proveedor para no esperar al gerente.
+                    proveedor_registrado=proveedor is not None
+                    and leidos is not None
+                    and solo_digitos(leidos.emisor_ruc or "") == proveedor.ruc,
                 )
             )
             asistente = usuario.rol is Rol.ASISTENTE
@@ -357,20 +363,36 @@ class RegistrarDeuda(_OperacionDeudas):
 @dataclass(frozen=True)
 class OpcionesRegistro:
     """Cómo se registra una deuda en este espacio: si el registro es simple (foto opcional, lo
-    mínimo y sin autorización) y a qué proveedores activos se les puede deber."""
+    mínimo y sin autorización) y a qué proveedores activos se les puede deber. `por_autorizar`:
+    las deudas que aún esperan al gerente (de antes del registro simple), para no esconderlas."""
 
     simple: bool
     proveedores: list[ProveedorDetectado]
+    por_autorizar: int = 0
 
 
 class ConsultarOpcionesRegistro:
-    def __init__(self, proveedores: BuscadorProveedores | None, registro_simple: bool) -> None:
+    def __init__(
+        self,
+        proveedores: BuscadorProveedores | None,
+        registro_simple: bool,
+        unidad: FabricaUnidadDeudas | None = None,
+    ) -> None:
         self._proveedores = proveedores
         self._simple = registro_simple
+        self._unidad = unidad
 
     def ejecutar(self, sesion: SesionActiva) -> OpcionesRegistro:
-        activos = self._proveedores.activos(espacio_de(sesion)) if self._proveedores else []
-        return OpcionesRegistro(self._simple, activos)
+        gerente_id = espacio_de(sesion)
+        activos = self._proveedores.activos(gerente_id) if self._proveedores else []
+        por_autorizar = 0
+        if self._unidad is not None and sesion.usuario.rol is Rol.GERENTE:
+            with self._unidad() as uow:
+                por_autorizar = sum(
+                    d.estado is EstadoDeuda.POR_AUTORIZAR
+                    for d in uow.deudas.del_espacio(gerente_id, solo_pendientes=True)
+                )
+        return OpcionesRegistro(self._simple, activos, por_autorizar)
 
 
 class ListarDeudas(_OperacionDeudas):

@@ -3,6 +3,8 @@
 por el titular ni por el límite. Un documento alterado o repetido se sigue rechazando. La deuda de
 un proveedor elegido de la lista la paga la asistente desde el celular."""
 
+from dataclasses import replace
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -162,3 +164,45 @@ def test_con_el_registro_completo_el_documento_sigue_siendo_obligatorio(
 
     assert (respuesta.status_code, set(respuesta.json()["fields"])) == (422, {"documento_id"})
     assert asistente.get(f"{DEUDAS}/registro").json()["simple"] is False
+
+
+def test_sin_registro_simple_elegir_otro_proveedor_no_salta_la_autorizacion(
+    crear_cliente: FabricaCliente, equipo: Equipo
+) -> None:
+    completo = crear_cliente(registro_simple=False)
+    dobles(completo).revisor.datos = LEIDO
+    gerente = Cuenta(sesion(completo, equipo.gerente), equipo.gerente.id)
+    hidrandina = gerente.abrir(gerente.enviar(PROVEEDORES, DATOS, "proveedor"), "proveedor")
+    otro = gerente.abrir(
+        gerente.enviar(
+            PROVEEDORES,
+            {"razon_social": "Librería Central S.A.C.", "ruc": "20100047218"},
+            "proveedor",
+        ),
+        "proveedor",
+    )
+    asistente = sesion(completo, equipo.asistente)
+
+    def con(proveedor_id: str, semilla: int) -> dict:
+        documento = subir(asistente, imagen(semilla))
+        # Bajar el importe a mano haría esperar al gerente.
+        respuesta = registrar(
+            asistente,
+            documento["id"],
+            cuotas=[{"vence_el": VENCE, "importe": "100.00"}],
+            proveedor_id=proveedor_id,
+        )
+        assert respuesta.status_code == 201, respuesta.json()
+        return respuesta.json()["deuda"]
+
+    # El proveedor del documento (su RUC es el leído) no espera al gerente; otro, sí.
+    assert con(str(hidrandina["id"]), 91)["estado"] == "registrada"
+    # Otro recibo (otro periodo): el mismo documento no respalda dos deudas.
+    dobles(completo).revisor.datos = replace(LEIDO, periodo="2026-10")
+    ajeno = con(str(otro["id"]), 92)
+    assert (ajeno["estado"], ajeno["motivos"]) == ("por_autorizar", ["DATOS_CORREGIDOS"])
+
+    # Si luego se enciende el registro simple, el gerente sigue viendo lo que espera.
+    simple = crear_cliente(registro_simple=True)
+    opciones = sesion(simple, equipo.gerente).get(f"{DEUDAS}/registro").json()
+    assert opciones["por_autorizar"] == 1

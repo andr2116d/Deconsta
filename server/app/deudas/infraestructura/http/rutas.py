@@ -85,6 +85,7 @@ def opciones_registro(
             )
             for p in opciones.proveedores
         ],
+        por_autorizar=opciones.por_autorizar,
     )
 
 

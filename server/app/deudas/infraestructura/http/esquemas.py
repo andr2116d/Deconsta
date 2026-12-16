@@ -76,6 +76,8 @@ class OpcionesRegistroSalida(BaseModel):
     pago_celular: bool
     # Los proveedores activos del espacio, para elegir a quién se le debe.
     proveedores: list[ProveedorOpcion]
+    # Para el gerente: deudas que aún esperan su autorización (de antes del registro simple).
+    por_autorizar: int = 0
 
 
 class MotivoObligatorioEntrada(Entrada):
