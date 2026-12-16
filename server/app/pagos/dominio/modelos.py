@@ -143,8 +143,10 @@ class Pago:
     comprobaciones: tuple[Comprobacion, ...]
     registrado_en: datetime
     comprobantes: tuple[UUID, ...] = ()
-    # Lo pagado por una mora aprobada, dentro del importe.
+    # Lo pagado por la mora (aprobada o diaria), dentro del importe.
     mora: Decimal = Decimal("0")
+    # Lo que faltó de la mora diaria al día del pago: se completa con otro voucher.
+    mora_pendiente: Decimal = Decimal("0")
     decidido_por: UUID | None = None
     decidido_en: datetime | None = None
     motivo_decision: str | None = None

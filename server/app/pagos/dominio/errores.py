@@ -49,6 +49,7 @@ class CuotaNoPagable(ErrorPagos):
         "MORA_YA_DECLARADA": (
             "Esta cuota ya tiene una mora declarada. Espera la decisión del gerente."
         ),
+        "SIN_MORA_PENDIENTE": "A este pago no le falta mora: ya está completo.",
     }
 
     def __init__(self, codigo: str) -> None:
