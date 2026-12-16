@@ -717,9 +717,12 @@ class SubidaFalsa:
 @dataclass
 class RevisionFalsa:
     estado: EstadoComprobante = EstadoComprobante.LISTO
+    # Si ya se leyó la constancia (en modo prueba queda lista antes de leerse).
+    leida: bool = True
 
     def ejecutar(self, sesion: SesionActiva, comprobante_id: UUID) -> Any:
-        return SimpleNamespace(comprobante=SimpleNamespace(estado=self.estado))
+        datos = SimpleNamespace() if self.leida else None
+        return SimpleNamespace(comprobante=SimpleNamespace(estado=self.estado, datos=datos))
 
 
 @dataclass
@@ -1057,6 +1060,21 @@ def test_el_pago_del_yapeo_queda_confirmado() -> None:
         }
     ]
     assert yapeo.pago_id is not None
+
+
+def test_el_pago_se_registra_solo_al_terminar_y_no_se_registra_dos_veces() -> None:
+    casos = armar(revision=RevisionFalsa(leida=False))
+    asistente = sesion()
+    yapeo = casos.yapeos.iniciar(asistente, DEUDA, 1)
+
+    casos.pendientes.pop()()
+
+    # Registrado sin que la pantalla lo pida; la constancia aún sin leer no lo impide.
+    assert [r["omitir_verificacion"] for r in casos.registro.registrados] == [True]
+    primero = yapeo.pago_id
+    casos.yapeos.registrar_pago(asistente, yapeo.id)
+    assert len(casos.registro.registrados) == 1
+    assert yapeo.pago_id == primero
 
 
 def test_si_la_revision_no_acepta_la_constancia_se_registra_igual() -> None:
