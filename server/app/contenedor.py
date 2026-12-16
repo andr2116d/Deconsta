@@ -194,7 +194,12 @@ def celulares_de_pago(config: Settings) -> CelularesPago:
         return CelularesPago(remoto, remoto, remoto, remoto)
     guia = guia_de(config)
     return CelularesPago(
-        CelularAdb(adb=config.yape_adb, serial=config.yape_serial, guia=guia),
+        CelularAdb(
+            adb=config.yape_adb,
+            serial=config.yape_serial,
+            guia=guia,
+            clave_respaldo=config.sip_clave.get_secret_value() if config.sip_clave else None,
+        ),
         CelularBbva(adb=config.yape_adb, serial=config.yape_serial, guia=guia),
         CelularBcp(
             adb=config.yape_adb,

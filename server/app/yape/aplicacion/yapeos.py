@@ -15,6 +15,7 @@ import logging
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from decimal import Decimal
 from uuid import UUID, uuid4
 
 from app.acceso.aplicacion.autenticar import SesionActiva
@@ -91,6 +92,11 @@ Pagador = Callable[[Callable[[Paso], None]], Constancia]
 
 def en_hilo(tarea: Callable[[], None]) -> None:
     threading.Thread(target=tarea, name="yapeo", daemon=True).start()
+
+
+# Si el proveedor tiene cuenta y billetera: hasta este importe se paga por su billetera; lo que
+# pasa de aquí, por transferencia.
+LIMITE_BILLETERA = Decimal("10")
 
 
 class Yapeos:
@@ -344,6 +350,15 @@ class Yapeos:
         self._asistente(sesion)
         return self._configurado(espacio_de(sesion), billetera)
 
+    def _solo_tarjeta(self, gerente_id: UUID) -> bool:
+        """En modo prueba basta la tarjeta del gerente, aunque no esté verificada: el servicio de
+        pagos entra a la banca y a Yape con la clave que tiene configurada."""
+        return (
+            self._modo_prueba(gerente_id)
+            and self._cuentas is not None
+            and self._cuentas.tarjeta_registrada(gerente_id)
+        )
+
     def _configurado(self, gerente_id: UUID, medio: str) -> bool:
         if medio == "bcp":
             if self._celular_bcp is None or self._cuentas is None:
@@ -351,12 +366,17 @@ class Yapeos:
             return self._origen_bcp(gerente_id) is not None
         if medio == "plin" and self._celular_plin is None:
             return False
+        if medio == "yape" and self._solo_tarjeta(gerente_id):
+            return True
         return self._billeteras.clave(gerente_id, medio) is not None
 
     def _elegir(self, gerente_id: UUID, deuda_id: UUID, cuota: int | None) -> Destino:
-        """El primer medio del proveedor que el gerente configuró (su billetera antes que su
-        cuenta); si no configuró ninguno, el primero, para decir qué falta."""
+        """El primer medio del proveedor que el gerente configuró; si no configuró ninguno, el
+        primero, para decir qué falta. Si el proveedor tiene cuenta y billetera, lo que pasa de
+        LIMITE_BILLETERA va por transferencia y lo demás por su billetera."""
         opciones = self._destinos.destinos(gerente_id, deuda_id, cuota)
+        if opciones and opciones[0].importe > LIMITE_BILLETERA:
+            opciones = sorted(opciones, key=lambda d: d.billetera != "bcp")
         configurados = (d for d in opciones if self._configurado(gerente_id, d.billetera))
         return next(configurados, opciones[0])
 
@@ -410,9 +430,11 @@ class Yapeos:
             return lambda avance: celular_plin.plinear(
                 destino.numero, destino.importe, "Plin", clave_plin, pin, avance
             )
-        if clave_yape is None:
+        if clave_yape is None and not self._solo_tarjeta(gerente_id):
             raise YapeSinConfigurar()
-        return lambda avance: celular.yapear(destino.numero, destino.importe, clave_yape, avance)
+        # Vacía, en modo prueba: el servicio de pagos usa la clave que tiene configurada.
+        clave = clave_yape or ""
+        return lambda avance: celular.yapear(destino.numero, destino.importe, clave, avance)
 
     @staticmethod
     def _mensaje(error: FalloCelular | None, yapeo: Yapeo) -> str:
@@ -452,7 +474,12 @@ class Yapeos:
         ):
             return cuenta.numero, clave
         tarjeta = self._cuentas.origen_tarjeta(gerente_id)
-        return (tarjeta.cuenta_ultimos, tarjeta.clave) if tarjeta else None
+        if tarjeta:
+            return tarjeta.cuenta_ultimos, tarjeta.clave
+        if self._solo_tarjeta(gerente_id):
+            # Sin origen: sale de la cuenta que proponga el BCP; sin clave: la del servicio.
+            return "", self._cuentas.clave_tarjeta(gerente_id) or ""
+        return None
 
     def _transferencia(self, gerente_id: UUID, destino: Destino, pin: str) -> Pagador:
         """A terceros BCP: de la cuenta del gerente en soles a la del proveedor."""
@@ -464,7 +491,7 @@ class Yapeos:
                 "tarjeta verificada, con su clave de internet."
             )
         origen, clave = elegido
-        if origen == destino.numero:
+        if origen and origen == destino.numero:
             raise CuentaPropia()
         # En modo prueba se transfiere sin comprobar a nombre de quién está la cuenta.
         titulares = () if self._modo_prueba(gerente_id) else destino.titulares
