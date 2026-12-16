@@ -43,6 +43,8 @@ export interface Proveedor extends Omit<ProveedorResumen, 'billetera' | 'cuenta'
   telefono: string | null
   correo: string | null
   direccion: string | null
+  /** Porcentaje diario de mora que cobra; null si no cobra. */
+  mora_diaria?: string | null
   billetera: BilleteraProveedor | null
   cuenta: CuentaProveedor | null
   creado_en: string
@@ -57,6 +59,8 @@ export interface DatosProveedor {
   telefono: string
   correo: string
   direccion: string
+  /** Porcentaje diario de mora («1», «0.5»); vacío si no cobra. */
+  mora_diaria: string
   billetera: { tipo: TipoBilletera | ''; numero: string }
   cuenta: { banco: string; tipo: TipoCuenta | ''; moneda: Moneda | ''; numero: string; cci: string }
 }

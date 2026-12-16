@@ -63,6 +63,10 @@ export interface CuotaPorPagar {
   mora: MoraResumen | null
   /** El pedido pendiente del gerente para pagarla. */
   pedido: PedidoResumen | null
+  /** Porcentaje diario de mora (null si no cobra), la mora de hoy y sus días de atraso. */
+  mora_diaria?: string | null
+  mora_hoy?: string
+  mora_dias?: number
 }
 
 export interface PedidoResumen {
@@ -136,8 +140,10 @@ export interface Pago {
   cuota: number
   importe: string
   comision: string
-  /** Lo pagado por una mora aprobada, dentro del importe. */
+  /** Lo pagado por la mora (aprobada o diaria), dentro del importe. */
   mora: string
+  /** Lo que faltó de la mora diaria al día del pago: se completa con otro voucher. */
+  mora_pendiente?: string
   lugar_pago: LugarPago | null
   pagado_el: string
   estado: EstadoPago
