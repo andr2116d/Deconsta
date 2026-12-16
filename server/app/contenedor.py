@@ -463,14 +463,15 @@ class Contenedor:
             zona,
         )
         historial = (lambda: UnidadHistorialSql(motor, cifrador), reloj, zona)
+        modo_prueba = ModoPruebaSql(motor)
         subir_comprobante = SubirComprobante(
             *pagos,
             almacen=componentes.almacen,
             inspector=componentes.inspector,
             huellero=componentes.cifrador,
             cola=cola_comprobantes,
+            modo_prueba=en_prueba(modo_prueba),
         )
-        modo_prueba = ModoPruebaSql(motor)
         celulares = celulares_de_pago(config)
         yapeos = Yapeos(
             celulares.yape,
@@ -478,7 +479,7 @@ class Contenedor:
             BilleterasSql(motor, cifrador),
             subir_comprobante,
             ConsultarComprobante(*pagos),
-            RegistrarPago(*pagos),
+            RegistrarPago(*pagos, modo_prueba=en_prueba(modo_prueba)),
             reloj,
             celular_plin=celulares.plin,
             celular_bcp=celulares.bcp,
@@ -598,7 +599,7 @@ class Contenedor:
             consultar_comprobante=ConsultarComprobante(*pagos),
             completar_comprobante=CompletarComprobante(*pagos, huellero=componentes.cifrador),
             leer_comprobante=LeerComprobante(*pagos, almacen=componentes.almacen),
-            registrar_pago=RegistrarPago(*pagos),
+            registrar_pago=RegistrarPago(*pagos, modo_prueba=en_prueba(modo_prueba)),
             completar_mora=CompletarMora(*pagos),
             listar_pagos=ListarPagos(*pagos),
             listar_bloqueos_pagos=ListarBloqueosPagos(*pagos),
