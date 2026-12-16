@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
 
+import { hoyLocal, mesDe, nombreMes, sumarMeses } from '@/features/calendario/fechas'
 import { useCuentaStore } from '@/features/cuenta/stores/cuenta'
 import { ErrorApi } from '@/shared/api/http'
 import BaseAviso from '@/shared/components/BaseAviso.vue'
@@ -14,8 +15,22 @@ import { enviarPorCorreo } from '../api/reportes'
  * Enviar el PDF del mes por correo: a la cuenta del gerente y, si quiere, a otras personas (su
  * contador, por ejemplo), con un mensaje corto. El servidor vuelve a revisar cada correo.
  */
-const props = defineProps<{ abierto: boolean; mes: string; nombreMes: string }>()
-const emit = defineEmits<{ cerrar: []; enviado: [para: string[]]; 'sesion-terminada': [] }>()
+/** `mes`: el que se propone; se puede elegir cualquiera de los últimos doce. */
+const props = defineProps<{ abierto: boolean; mes: string }>()
+const emit = defineEmits<{
+  cerrar: []
+  enviado: [para: string[], mes: string]
+  'sesion-terminada': []
+}>()
+
+const MESES_ELEGIBLES = 12
+const actual = mesDe(hoyLocal())
+const meses = computed(() => {
+  const lista = Array.from({ length: MESES_ELEGIBLES }, (_, i) => sumarMeses(actual, -i))
+  return lista.includes(props.mes) ? lista : [props.mes, ...lista]
+})
+const elegido = ref(props.mes)
+const idMes = useId()
 
 const MAXIMO = 5
 const cuenta = useCuentaStore()
@@ -40,6 +55,7 @@ watch(
   () => props.abierto,
   (abierto) => {
     if (!abierto) return
+    elegido.value = props.mes
     incluirme.value = true
     otros.value = []
     nuevo.value = ''
@@ -79,8 +95,12 @@ async function enviar() {
   enviando.value = true
   errores.value = {}
   try {
-    const { enviado_a } = await enviarPorCorreo(props.mes, para.value, mensaje.value.trim() || null)
-    emit('enviado', enviado_a)
+    const { enviado_a } = await enviarPorCorreo(
+      elegido.value,
+      para.value,
+      mensaje.value.trim() || null,
+    )
+    emit('enviado', enviado_a, elegido.value)
   } catch (error) {
     if (!(error instanceof ErrorApi)) {
       errores.value = { general: 'No pudimos enviar el correo. Revisa tu conexión.' }
@@ -98,11 +118,7 @@ async function enviar() {
 </script>
 
 <template>
-  <BaseDialogo
-    :abierto="abierto"
-    :titulo="`Enviar el reporte de ${nombreMes.toLowerCase()}`"
-    @cerrar="emit('cerrar')"
-  >
+  <BaseDialogo :abierto="abierto" titulo="Enviar el reporte por correo" @cerrar="emit('cerrar')">
     <template #icono>
       <BaseIcono nombre="correo" class="size-5" />
     </template>
@@ -110,6 +126,18 @@ async function enviar() {
       Llega un correo con el resumen del mes y el PDF adjunto.
     </p>
     <form class="mt-4 flex flex-col gap-4" novalidate @submit.prevent="enviar">
+      <div class="flex flex-col gap-1.5">
+        <label :for="idMes" class="text-[12px] font-bold">Mes del reporte</label>
+        <select
+          :id="idMes"
+          v-model="elegido"
+          class="min-h-11 rounded-[7px] border border-control bg-white px-3 text-[14px] hover:border-tinta sm:max-w-[260px]"
+        >
+          <option v-for="m in meses" :key="m" :value="m">
+            {{ nombreMes(m) }}{{ m === actual ? ' (este mes)' : '' }}
+          </option>
+        </select>
+      </div>
       <fieldset>
         <legend class="text-[12px] font-bold">Para</legend>
         <ul class="mt-1.5 flex flex-wrap gap-2">

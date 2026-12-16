@@ -132,14 +132,23 @@ watch(
         :mes="mesActual"
         @sesion-terminada="sesionTerminada"
       />
-      <RouterLink
-        v-else
-        :to="{ name: 'registrar-deuda' }"
-        class="inline-flex min-h-11 items-center gap-2 self-start rounded-[9px] bg-acento px-4 text-[13px] font-bold text-white transition-colors duration-200 hover:bg-acento-hover sm:self-auto"
-      >
-        <BaseIcono nombre="mas" class="size-4" />
-        Registrar una deuda
-      </RouterLink>
+      <div v-else class="flex flex-col items-start gap-2 sm:items-end">
+        <div class="flex flex-wrap gap-2">
+          <AccionesReporte
+            v-if="mesActual"
+            :mes="mesActual"
+            solo-correo
+            @sesion-terminada="sesionTerminada"
+          />
+          <RouterLink
+            :to="{ name: 'registrar-deuda' }"
+            class="inline-flex min-h-11 items-center gap-2 self-start rounded-[9px] bg-acento px-4 text-[13px] font-bold text-white transition-colors duration-200 hover:bg-acento-hover"
+          >
+            <BaseIcono nombre="mas" class="size-4" />
+            Registrar una deuda
+          </RouterLink>
+        </div>
+      </div>
     </header>
 
     <AvisosDispositivo modo="invitacion" class="mb-6" />

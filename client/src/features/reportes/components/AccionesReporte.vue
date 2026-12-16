@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 
 import { nombreMes } from '@/features/calendario/fechas'
 import { ErrorApi } from '@/shared/api/http'
@@ -9,15 +9,16 @@ import BaseIcono from '@/shared/components/BaseIcono.vue'
 import { guardarPdf } from '../descarga'
 import DialogoEnviarReporte from './DialogoEnviarReporte.vue'
 
-/** Las acciones sobre el reporte de un mes: descargarlo en PDF o enviarlo por correo. */
-const props = defineProps<{ mes: string }>()
+/** Las acciones sobre el reporte de un mes: descargarlo en PDF o enviarlo por correo (de ese u
+ * otro mes). Con `soloCorreo` (la jornada de la asistente, la lista de reportes), solo el correo. */
+const props = defineProps<{ mes: string; soloCorreo?: boolean }>()
 const emit = defineEmits<{ 'sesion-terminada': [] }>()
 
 const descargando = ref(false)
 const fallo = ref(false)
 const enviar = ref(false)
 const enviadoA = ref<string[]>([])
-const nombre = computed(() => nombreMes(props.mes).split(' ')[0] ?? props.mes)
+const mesEnviado = ref('')
 
 async function descargar() {
   descargando.value = true
@@ -32,16 +33,22 @@ async function descargar() {
   }
 }
 
-function enviado(para: string[]) {
+function enviado(para: string[], mes: string) {
   enviar.value = false
   enviadoA.value = para
+  mesEnviado.value = nombreMes(mes).toLowerCase()
 }
 </script>
 
 <template>
   <div class="flex flex-col items-start gap-2 sm:items-end">
     <div class="flex flex-wrap gap-2">
-      <BaseBoton variante="secundario" :cargando="descargando" @click="descargar">
+      <BaseBoton
+        v-if="!soloCorreo"
+        variante="secundario"
+        :cargando="descargando"
+        @click="descargar"
+      >
         <BaseIcono v-if="!descargando" nombre="descarga" class="size-4" />
         Descargar PDF
       </BaseBoton>
@@ -54,12 +61,11 @@ function enviado(para: string[]) {
       No pudimos preparar el PDF. Inténtalo de nuevo.
     </p>
     <p v-if="enviadoA.length" role="status" class="text-[12px] font-bold text-exito">
-      Reporte enviado a {{ enviadoA.join(', ') }}.
+      Reporte de {{ mesEnviado }} enviado a {{ enviadoA.join(', ') }}.
     </p>
     <DialogoEnviarReporte
       :abierto="enviar"
       :mes="mes"
-      :nombre-mes="nombre"
       @cerrar="enviar = false"
       @enviado="enviado"
       @sesion-terminada="emit('sesion-terminada')"
