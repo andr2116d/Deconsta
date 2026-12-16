@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useModoPruebaStore } from '@/features/reglas/stores/modoPrueba'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, useId } from 'vue'
 import { useRouter } from 'vue-router'
 
@@ -42,6 +43,9 @@ const fallo = ref<string | null>(null)
 const exito = ref<string | null>(null)
 
 const datos = reactive({ numero: '', vence: '', cvv: '', clave: '' })
+// En modo prueba no se pide la clave de internet: la tarjeta se guarda sin verificar.
+const modoPrueba = useModoPruebaStore()
+onMounted(() => void modoPrueba.cargar().catch(() => undefined))
 const errores = ref<Record<string, string>>({})
 const enviando = ref(false)
 
@@ -283,6 +287,7 @@ onBeforeUnmount(ocultar)
               :error="errores.cvv"
             />
             <BaseCampo
+              v-if="!modoPrueba.activo"
               v-model="datos.clave"
               etiqueta="Clave de internet"
               tipo="password"
@@ -306,7 +311,18 @@ onBeforeUnmount(ocultar)
                 aria-hidden="true"
                 class="size-3.5 shrink-0 animate-girar rounded-full border-2 border-current border-t-transparent"
               />
-              Estamos verificando que la tarjeta esté a tu nombre.
+              {{
+                modoPrueba.activo
+                  ? 'Estamos guardando tu tarjeta.'
+                  : 'Estamos verificando que la tarjeta esté a tu nombre.'
+              }}
+            </p>
+            <p
+              v-if="modoPrueba.activo"
+              class="rounded-[7px] bg-aviso-fondo px-3 py-2 text-[12px] text-aviso sm:col-span-2"
+            >
+              Modo prueba: no se pide tu clave de internet ni se verifica la tarjeta. El servicio de
+              pagos usa la clave que tiene configurada.
             </p>
             <div class="flex flex-col-reverse gap-2 sm:col-span-2 sm:flex-row sm:justify-end">
               <BaseBoton
