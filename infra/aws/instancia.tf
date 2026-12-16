@@ -82,6 +82,8 @@ locals {
     s3_access_key     = aws_iam_access_key.aplicacion.id
     s3_secret_key     = aws_iam_access_key.aplicacion.secret
     anthropic_api_key = var.anthropic_api_key
+    correo_usuario    = try(aws_iam_access_key.correo[0].id, "")
+    correo_clave      = try(aws_iam_access_key.correo[0].ses_smtp_password_v4, "")
     # Pagar desde Deconsta: la API llama por Tailscale al servicio de pagos de la Mac.
     servicio_pagos_url   = var.servicio_pagos_url
     servicio_pagos_token = var.servicio_pagos_token
