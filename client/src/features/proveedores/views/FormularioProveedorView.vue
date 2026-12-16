@@ -167,26 +167,6 @@ async function guardar() {
 
       <fieldset class="rounded-[16px] border border-borde bg-white p-5 sm:p-6">
         <legend class="flex items-center gap-2 px-1 text-[15px] font-extrabold">
-          <BaseIcono nombre="calendario" class="size-4 text-acento" />
-          Mora por atraso (opcional)
-        </legend>
-        <div class="mt-2 sm:max-w-[260px]">
-          <BaseCampo
-            v-model="datos.mora_diaria"
-            etiqueta="Mora diaria (%)"
-            modo-entrada="decimal"
-            :maximo="6"
-            :error="errores.mora_diaria"
-          />
-        </div>
-        <p class="mt-1 max-w-[62ch] text-[12px] text-secundario">
-          Si cobra un porcentaje por cada día de atraso, como un banco, escríbelo. Se aplicará a sus
-          deudas; en cada una se podrá desactivar si no tiene mora.
-        </p>
-      </fieldset>
-
-      <fieldset class="rounded-[16px] border border-borde bg-white p-5 sm:p-6">
-        <legend class="flex items-center gap-2 px-1 text-[15px] font-extrabold">
           <BaseIcono nombre="banco" class="size-4 text-acento" />
           Cómo pagarle (opcional)
         </legend>
@@ -285,6 +265,26 @@ async function guardar() {
             class="mt-3 sm:max-w-[320px]"
           />
         </div>
+      </fieldset>
+
+      <fieldset class="rounded-[16px] border border-borde bg-white p-5 sm:p-6">
+        <legend class="flex items-center gap-2 px-1 text-[15px] font-extrabold">
+          <BaseIcono nombre="calendario" class="size-4 text-acento" />
+          Mora por atraso (opcional)
+        </legend>
+        <div class="mt-2 sm:max-w-[260px]">
+          <BaseCampo
+            v-model="datos.mora_diaria"
+            etiqueta="Mora diaria (%)"
+            modo-entrada="decimal"
+            :maximo="6"
+            :error="errores.mora_diaria"
+          />
+        </div>
+        <p class="mt-1 max-w-[62ch] text-[12px] text-secundario">
+          Si cobra un porcentaje por cada día de atraso, como un banco, escríbelo. Se aplicará a sus
+          deudas; en cada una se podrá desactivar si no tiene mora.
+        </p>
       </fieldset>
 
       <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
