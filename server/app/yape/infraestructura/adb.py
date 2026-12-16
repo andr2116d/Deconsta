@@ -24,6 +24,7 @@ from app.yape.dominio.modelos import (
     es_el_numero,
     importe_para_yape,
     leer_importe,
+    solo_digitos,
 )
 from app.yape.dominio.puertos import GuiaPantalla
 from app.yape.infraestructura.android import (
@@ -64,6 +65,22 @@ class PantallaYape(Pantalla):
     @property
     def constancia(self) -> bool:
         return self.texto("¡Yapeaste!") is not None
+
+
+# Veces que se escribe el número del proveedor si Yape no lo toma completo.
+INTENTOS_NUMERO = 3
+
+
+def _resultado_del_numero(pantalla: PantallaYape, numero: str) -> Nodo | None:
+    """El resultado de la búsqueda que es ese celular: un contacto guardado o, si no lo es, el
+    elemento que muestre el número."""
+    contactos = pantalla.recurso("contentContactItem")
+    for nodo in (*contactos, *pantalla.nodos):
+        if nodo.recurso == "textfield-filtrar-contacto":
+            continue
+        if es_el_numero(nodo.descripcion, numero) or es_el_numero(nodo.texto, numero):
+            return nodo
+    return None
 
 
 class CelularAdb(Android[PantallaYape]):
@@ -182,14 +199,12 @@ class CelularAdb(Android[PantallaYape]):
             objetivo="Llegar al buscador de contactos de Yapear",
         )
         self._tocar(campo)
-        self._pausa(0.5)
-        self._shell("input", "text", numero)
+        # El teclado tarda en abrirse: escrito muy pronto, Yape pierde dígitos.
+        self._pausa(0.8)
+        self._escribir_numero(numero)
         resultado = self._esperar(
-            lambda p: next(
-                (n for n in p.recurso("contentContactItem") if es_el_numero(n.descripcion, numero)),
-                None,
-            ),
-            15,
+            lambda p: _resultado_del_numero(p, numero),
+            20,
             "NUMERO_NO_ENCONTRADO",
             f"Yape no encontró el número que termina en {numero[-3:]}.",
         )
@@ -201,6 +216,24 @@ class CelularAdb(Android[PantallaYape]):
             f"Yape no dejó yapear al número que termina en {numero[-3:]}: revisa que tenga Yape.",
         )
         return _destinatario(pantalla)
+
+    def _escribir_numero(self, numero: str) -> None:
+        """Escribe el número y comprueba que el buscador lo tenga completo; si Yape perdió o
+        agregó dígitos, lo borra y lo vuelve a escribir."""
+        for _ in range(INTENTOS_NUMERO):
+            self._shell("input", "text", numero)
+            self._pausa(0.7)
+            buscador = next(iter(self._pantalla().recurso("textfield-filtrar-contacto")), None)
+            escrito = solo_digitos(buscador.texto if buscador else "")
+            # Sin buscador visible (ya muestra el resultado) o con el número completo: listo.
+            if buscador is None or escrito == numero:
+                return
+            self._shell("input", "keyevent", "KEYCODE_MOVE_END", *["KEYCODE_DEL"] * 15)
+            self._pausa(0.5)
+        raise FalloCelular(
+            "NUMERO_NO_ESCRITO",
+            f"Yape no tomó el número que termina en {numero[-3:]}: no se envió nada.",
+        )
 
     def _campo_importe(self, pantalla: PantallaYape) -> Nodo | None:
         return next((n for n in pantalla.nodos if n.clase == "EditText"), None)

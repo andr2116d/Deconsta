@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 
 import InsigniaCategoria from '@/features/categorias/components/InsigniaCategoria.vue'
 import type { Categoria } from '@/features/categorias/types'
 import { ESTADOS, formatearFecha, MOTIVOS, nombresLugares } from '@/features/deudas/catalogo'
+import DialogoPago from '@/features/pagos/components/DialogoPago.vue'
 import { formatearSoles } from '@/features/reglas/importes'
 import BaseIcono from '@/shared/components/BaseIcono.vue'
 
@@ -41,6 +42,10 @@ function estadoCuota(c: CuotaHistorial) {
   return { texto: 'Por pagar', clase: 'bg-fondo text-secundario' }
 }
 
+// El pago vigente de cada cuota, para ver sus comprobantes o la constancia.
+const pagoDe = (numero: number) =>
+  props.deuda.pagos.find((p) => p.cuota === numero && p.estado !== 'devuelto') ?? null
+const viendo = ref<string | null>(null)
 const confianzaDe = (numero: number) =>
   props.deuda.pagos.find((p) => p.cuota === numero && p.estado !== 'devuelto')?.confianza
 </script>
@@ -125,9 +130,19 @@ const confianzaDe = (numero: number) =>
             {{ confianzaDe(c.numero) }} %
           </span>
           <strong>{{ formatearSoles(c.importe) }}</strong>
+          <button
+            v-if="pagoDe(c.numero)"
+            type="button"
+            class="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-[7px] px-2 text-[11px] font-bold text-acento hover:bg-acento-suave"
+            @click="viendo = pagoDe(c.numero)!.id"
+          >
+            <BaseIcono nombre="documento" class="size-3.5" />
+            Ver comprobante
+          </button>
         </span>
       </li>
     </ul>
+    <DialogoPago v-if="viendo" :key="viendo" :pago-id="viendo" @cerrar="viendo = null" />
 
     <details class="group mt-3">
       <summary
