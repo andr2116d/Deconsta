@@ -20,7 +20,7 @@ la cuota: eso se comprueba al registrar el pago.
 import re
 import unicodedata
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 
@@ -47,7 +47,7 @@ DATOS_A_MANO = "DATOS_A_MANO"
 ILEGIBLES = frozenset({"COMPROBANTE_ILEGIBLE", "SIN_IMPORTE", "SIN_FECHA"})
 # Con riesgo alto, pero no es un intento de pasar un comprobante que no corresponde.
 NO_CUENTAN = frozenset({"POSIBLE_MORA"})
-# En modo prueba un voucher inventado se acepta, pero se siguen revisando el monto y la fecha.
+# La prueba de una mora en modo prueba: inventada se acepta, pero se revisan el monto y la fecha.
 CONSERVAR_EN_PRUEBA = ILEGIBLES | frozenset(
     {
         "MONTO_MENOR",
@@ -111,6 +111,46 @@ class CuotaEsperada:
 
 def _senal(capa: Capa, codigo: str, detalle: str, riesgo: Riesgo) -> Senal:
     return Senal(capa, codigo, detalle, riesgo)
+
+
+# En modo prueba el voucher de un pago solo se revisa por su monto.
+MONTO_EN_PRUEBA = frozenset(
+    {
+        "COMPROBANTE_ILEGIBLE",
+        "SIN_IMPORTE",
+        "OTRA_MONEDA",
+        "MONTO_MENOR",
+        "MONTO_MAYOR",
+        "POSIBLE_MORA",
+        "MORA_PENDIENTE",
+        "MORA_PARCIAL",
+        "PAGO_PARCIAL",
+    }
+)
+
+
+def evaluar_en_prueba(
+    datos: DatosComprobante, lectura: Lectura, esperada: CuotaEsperada, hoy: date
+) -> list[Senal]:
+    """El voucher en modo prueba: solo su monto frente a lo que se debe hoy (la cuota con la mora
+    de hoy). No se revisan la fecha, la empresa, el código, el titular, su autenticidad ni si se
+    repite. Por menos que la cuota no se rechaza: otros vouchers pueden completarla."""
+    supuesto = replace(datos, es_comprobante=True, pagado_el=hoy)
+    senales = []
+    for senal in evaluar(supuesto, lectura, esperada, hoy):
+        if senal.codigo not in MONTO_EN_PRUEBA:
+            continue
+        if senal.codigo == "MONTO_MENOR" and datos.importe is not None:
+            senal = _senal(
+                Capa.IA,
+                "PAGO_PARCIAL",
+                f"Este voucher paga {formatear_soles(datos.importe)} y la cuota es "
+                f"{formatear_soles(esperada.importe)}. Si se pagó por partes, sube los otros "
+                "vouchers: juntos deben sumar la cuota.",
+                Riesgo.BAJO,
+            )
+        senales.append(senal)
+    return senales
 
 
 def senal_modo_prueba() -> Senal:

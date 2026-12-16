@@ -97,6 +97,7 @@ from app.pagos.dominio.reglas import (
     cuenta_para_bloqueo,
     estado_tras_analisis,
     evaluar,
+    evaluar_en_prueba,
     evaluar_prueba_mora,
     senal_datos_a_mano,
     senal_ilegible,
@@ -347,27 +348,14 @@ class SubirComprobante(_OperacionPagos):
             comprobante = self._guardar(
                 uow, sesion, gerente_id, deuda_id, cuota, contenido, tipo, nombre, examen.paginas
             )
-            # En modo prueba el voucher no se revisa: queda listo al subirlo y la misma foto sirve
-            # otra vez (su huella no se repite).
-            prueba = proposito is Proposito.PAGO and self._modo_prueba(gerente_id)
-            if prueba:
+            # En modo prueba se lee para revisar su monto, pero la misma foto sirve otra vez (su
+            # huella no se repite).
+            if proposito is Proposito.PAGO and self._modo_prueba(gerente_id):
                 comprobante.huella_archivo = huella_archivo(
                     self._huellero, contenido + comprobante.id.bytes
                 )
             comprobante.proposito = proposito
             uow.comprobantes.agregar(comprobante)
-            if prueba:
-                comprobante.estado = EstadoComprobante.LISTO
-                comprobante.analisis = AnalisisComprobante(None, (senal_modo_prueba(),))
-                comprobante.analizado_en = self._reloj()
-                uow.comprobantes.guardar(comprobante)
-        if prueba:
-            # Ya quedó listo; la lectura va por detrás, solo para mostrar lo que diga el voucher.
-            try:
-                self._cola.encolar(comprobante.id)
-            except ErrorCola:
-                logger.warning("No se encoló la lectura del voucher de prueba %s", comprobante.id)
-            return comprobante
         try:
             self._cola.encolar(comprobante.id)
         except ErrorCola as error:
@@ -450,7 +438,7 @@ class AnalizarComprobante:
         self._lector = lector
         self._revisor = revisor
         self._huellero = huellero
-        # En modo prueba se aceptan vouchers inventados: se revisan el monto y la fecha.
+        # En modo prueba el voucher de un pago solo se revisa por su monto.
         self._modo_prueba = modo_prueba or (lambda _gerente_id: False)
 
     def ejecutar(self, comprobante_id: UUID) -> EstadoComprobante | None:
@@ -476,9 +464,10 @@ class AnalizarComprobante:
             return self._concluir(comprobante_id, AnalisisComprobante(None, (senal_repetido(),)))
         contenido = self._almacen.leer(comprobante.clave_objeto)
         tipo = comprobante.tipo_archivo
-        senales: list[Senal] = evaluar_metadatos(
-            self._inspector.examinar(contenido, tipo).metadatos
-        )
+        solo_monto = not mora and self._modo_prueba(comprobante.gerente_id)
+        senales: list[Senal] = []
+        if not solo_monto:
+            senales = evaluar_metadatos(self._inspector.examinar(contenido, tipo).metadatos)
         lectura = self._lector.leer(contenido, tipo)
         if ilegible := senal_legibilidad(lectura):
             return self._concluir(comprobante_id, AnalisisComprobante(None, (ilegible, *senales)))
@@ -496,6 +485,11 @@ class AnalizarComprobante:
                 AnalisisComprobante(revision.datos, (senal_ilegible(), *senales)),
             )
         datos = revision.datos
+        if solo_monto:
+            return self._concluir(
+                comprobante_id,
+                AnalisisComprobante(datos, tuple(evaluar_en_prueba(datos, lectura, esperada, hoy))),
+            )
         reglas = evaluar_prueba_mora if mora else evaluar
         senales = [*reglas(datos, lectura, esperada, hoy), *senales]
         if veredicto := senal_veredicto(revision.veredicto, revision.motivos):
@@ -841,7 +835,7 @@ OMITIDA_PRUEBA = Comprobacion(
     "verificacion",
     "Verificación del voucher",
     ResultadoComprobacion.AVISO,
-    "El pago se registró con la foto subida, sin revisar el voucher.",
+    "Modo prueba: solo se revisó el monto del voucher.",
 )
 OMITIDA = Comprobacion(
     "verificacion",
@@ -916,9 +910,9 @@ class RegistrarPago(_OperacionPagos):
             raise PagoInvalido(mensaje, campos={"comprobantes": mensaje})
         usuario = sesion.usuario
         gerente = usuario.rol is Rol.GERENTE
-        # En modo prueba cualquier foto paga la cuota completa y queda confirmada.
+        # En modo prueba el voucher solo se revisa por su monto, contra lo que se debe hoy.
         prueba = not por_yapeo and self._modo_prueba(espacio_de(sesion))
-        if omitir_verificacion and not (gerente or por_yapeo or prueba):
+        if omitir_verificacion and not (gerente or por_yapeo):
             raise SinPermiso()
         self._cupo(sesion)
         hoy = self._hoy()
@@ -934,7 +928,7 @@ class RegistrarPago(_OperacionPagos):
                     i,
                     deuda.id,
                     numero,
-                    omitir=omitir_verificacion or prueba,
+                    omitir=omitir_verificacion,
                     por_yapeo=por_yapeo,
                 )
                 for i in ids
@@ -945,15 +939,12 @@ class RegistrarPago(_OperacionPagos):
                 [(c.datos, c.analisis.senales) for c in comprobantes if c.datos and c.analisis],
                 esperada,
             )
-            # Una fecha leída que no sirve (futura o ausente) no se usa: vale la de hoy.
+            # Una fecha leída que no sirve (futura o ausente) no se usa: vale la de hoy. En modo
+            # prueba la fecha no se revisa: vale siempre la de hoy.
             fechas = [d.pagado_el for d in leidos if d.pagado_el and d.pagado_el <= hoy]
-            pagado_el = max(fechas, default=hoy)
+            pagado_el = hoy if prueba else max(fechas, default=hoy)
             debida = esperada.mora_debida(pagado_el)
-            if prueba:
-                importe, mora = cuota.importe + debida.importe, debida.importe
-                lista = (OMITIDA_PRUEBA, *lista)
-                nivel = 0
-            elif omitir_verificacion:
+            if omitir_verificacion:
                 importe, mora = self._sin_verificar(leidos, esperada, pagado_el)
                 if por_yapeo and debida.cobra and not mora:
                     # Deconsta mismo envió la cuota con la mora del día.
@@ -963,12 +954,17 @@ class RegistrarPago(_OperacionPagos):
             else:
                 if len(leidos) != len(comprobantes):
                     raise ComprobanteNoUsable("COMPROBANTE_FALLIDO")
-                self._combinan(comprobantes, leidos)
+                if not prueba:
+                    # En modo prueba los vouchers se suman sin importar dónde ni cuándo se pagaron.
+                    self._combinan(comprobantes, leidos)
                 importe = sum((d.importe or Decimal("0") for d in leidos), Decimal("0"))
                 mora = self._suma_la_cuota(importe, esperada, pagado_el, len(comprobantes))
-                nivel = confianza(lista)
+                if prueba:
+                    lista, nivel = (OMITIDA_PRUEBA,), 0
+                else:
+                    nivel = confianza(lista)
             # La mora de un día más o uno menos cuenta como completa: no deja pendiente.
-            completa = prueba or esperada.mora_completa(importe, pagado_el)
+            completa = esperada.mora_completa(importe, pagado_el)
             pendiente = (
                 max(Decimal("0"), debida.importe - mora)
                 if debida.cobra and not completa
