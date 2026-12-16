@@ -21,6 +21,8 @@ export interface CuentaProveedor {
 export interface CuentaPago extends CuentaProveedor {
   /** Si guarda la clave de internet (solo del BCP): con ella sus asistentes transfieren. */
   con_clave: boolean
+  /** Si el servicio de pagos comprobó que está a nombre del gerente. */
+  verificada: boolean
   registrada_en: string
 }
 
@@ -65,6 +67,10 @@ export interface TarjetaGuardada {
   titular: string
   vence_mes: number
   vence_anio: number
+  /** Si el servicio de pagos comprobó que está a nombre del gerente. */
+  verificada: boolean
+  /** Si guarda la clave de internet con la que se verificó (nunca sale). */
+  con_clave: boolean
   registrada_en: string
 }
 

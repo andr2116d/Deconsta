@@ -21,6 +21,7 @@ const BCP: CuentaPago = {
   numero: '57003860591040',
   cci: null,
   con_clave: true,
+  verificada: true,
   registrada_en: '2026-12-15T09:00:00-05:00',
 }
 
@@ -39,6 +40,17 @@ describe('CuentaBancariaPago', () => {
   })
   afterEach(() => {
     document.body.innerHTML = ''
+  })
+
+  it('la cuenta del gerente solo puede ser del BCP o del BBVA', async () => {
+    api.consultarCuentaPago.mockResolvedValue({ cuenta: null })
+    const envoltorio = await montar()
+
+    const opciones = envoltorio
+      .find('select')
+      .findAll('option')
+      .map((o) => o.text())
+    expect(opciones).toEqual(['Elige tu banco', 'BCP', 'BBVA'])
   })
 
   it('una cuenta del BCP pide la clave de internet y la envía una vez', async () => {
@@ -61,6 +73,20 @@ describe('CuentaBancariaPago', () => {
       expect.objectContaining({ banco: 'BCP', clave: '654321' }),
     )
     expect(envoltorio.text()).toContain('tus asistentes pagan por transferencia')
+    expect(envoltorio.text()).toContain('Verificamos que la cuenta está a tu nombre')
+    expect(envoltorio.text()).toContain('Verificada a tu nombre')
+  })
+
+  it('mientras guarda una cuenta del BCP avisa que la verifica', async () => {
+    api.consultarCuentaPago.mockResolvedValue({ cuenta: null })
+    api.registrarCuentaPago.mockReturnValue(new Promise(() => {}))
+    const envoltorio = await montar()
+
+    await envoltorio.find('select').setValue('BCP')
+    await envoltorio.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(envoltorio.text()).toContain('Estamos verificando que la cuenta esté a tu nombre.')
   })
 
   it('al editar, sin clave conserva la guardada y otro banco no la envía', async () => {

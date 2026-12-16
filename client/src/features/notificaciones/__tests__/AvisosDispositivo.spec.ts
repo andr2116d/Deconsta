@@ -18,24 +18,28 @@ function simularNavegador(permiso: NotificationPermission, suscrito = false) {
   const suscripcion = {
     endpoint: SUSCRIPCION.endpoint,
     toJSON: () => SUSCRIPCION,
-    unsubscribe: vi.fn(() => Promise.resolve(true)),
+    unsubscribe: vi.fn<() => Promise<boolean>>(() => Promise.resolve(true)),
   }
   const pushManager = {
-    getSubscription: vi.fn(() => Promise.resolve(suscrito ? suscripcion : null)),
-    subscribe: vi.fn(() => Promise.resolve(suscripcion)),
+    getSubscription: vi.fn<() => Promise<typeof suscripcion | null>>(() =>
+      Promise.resolve(suscrito ? suscripcion : null),
+    ),
+    subscribe: vi.fn<() => Promise<typeof suscripcion>>(() => Promise.resolve(suscripcion)),
   }
   const registro = { pushManager }
   Object.defineProperty(navigator, 'serviceWorker', {
     configurable: true,
     value: {
-      getRegistration: vi.fn(() => Promise.resolve(registro)),
-      register: vi.fn(() => Promise.resolve(registro)),
+      getRegistration: vi.fn<() => Promise<typeof registro>>(() => Promise.resolve(registro)),
+      register: vi.fn<() => Promise<typeof registro>>(() => Promise.resolve(registro)),
       ready: Promise.resolve(registro),
     },
   })
   const notificacion = Object.assign(function Notification() {}, {
     permission: permiso,
-    requestPermission: vi.fn(() => Promise.resolve('granted' as NotificationPermission)),
+    requestPermission: vi.fn<() => Promise<NotificationPermission>>(() =>
+      Promise.resolve('granted'),
+    ),
   })
   vi.stubGlobal('Notification', notificacion)
   vi.stubGlobal('PushManager', function PushManager() {})

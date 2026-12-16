@@ -27,6 +27,10 @@ os.environ["ANTHROPIC_API_KEY"] = ""
 os.environ["VAPID_CLAVE_PRIVADA"] = ""
 # Sin el SMTP del .env local: las pruebas reemplazan el envío o comprueban que falta.
 os.environ["CORREO_SMTP_HOST"] = ""
+# Nunca el celular de pagos real ni el servicio de la Mac, aunque el .env local los habilite: las
+# pruebas ponen dobles donde los necesitan.
+os.environ["YAPE_HABILITADO"] = "false"
+os.environ["SERVICIO_PAGOS_URL"] = ""
 REDIS_PRUEBAS = os.environ.get("TEST_REDIS_URL", "redis://localhost:6379/15")
 os.environ["REDIS_URL"] = REDIS_PRUEBAS
 

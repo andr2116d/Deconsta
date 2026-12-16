@@ -25,9 +25,11 @@ import type { TarjetaGuardada } from '../types'
 
 /**
  * Los medios de pago del gerente: su tarjeta, sus billeteras digitales y su cuenta bancaria, lado a
- * lado. De la tarjeta se muestra la marca, los últimos cuatro dígitos, el titular y el vencimiento;
+ * lado. El titular de la tarjeta no se escribe: es el gerente, con su nombre de Mis datos. De la
+ * tarjeta se muestra la marca, los últimos cuatro dígitos, el titular y el vencimiento;
  * el número completo, solo tras escribir la contraseña y por unos segundos. El código de seguridad
- * nunca se muestra.
+ * nunca se muestra. Al guardarla, el servicio de pagos verifica que esté a nombre del gerente con su
+ * clave de internet: mientras, «Estamos verificando…», sin nombrar al banco ni al celular.
  */
 const router = useRouter()
 const sesion = useSesionStore()
@@ -39,7 +41,7 @@ const editando = ref(false)
 const fallo = ref<string | null>(null)
 const exito = ref<string | null>(null)
 
-const datos = reactive({ numero: '', titular: '', vence: '', cvv: '' })
+const datos = reactive({ numero: '', vence: '', cvv: '', clave: '' })
 const errores = ref<Record<string, string>>({})
 const enviando = ref(false)
 
@@ -93,22 +95,25 @@ async function guardar() {
   try {
     const respuesta = await registrarTarjeta({
       numero: datos.numero.replace(/\D/g, ''),
-      titular: datos.titular,
       vence_mes: mes,
       vence_anio: anio,
       cvv: datos.cvv,
+      clave: datos.clave,
     })
     tarjeta.value = respuesta.tarjeta
     editando.value = false
-    Object.assign(datos, { numero: '', titular: '', vence: '', cvv: '' })
-    exito.value = 'Tarjeta guardada. El código de seguridad no se volverá a mostrar.'
+    Object.assign(datos, { numero: '', vence: '', cvv: '', clave: '' })
+    exito.value = respuesta.tarjeta.verificada
+      ? 'Verificamos que la tarjeta está a tu nombre y la guardamos.'
+      : 'Tarjeta guardada. El código de seguridad no se volverá a mostrar.'
   } catch (error) {
     if (salir(error)) return
     if (error instanceof ErrorApi && Object.keys(error.campos).length) errores.value = error.campos
     else fallo.value = error instanceof ErrorApi ? error.message : 'No pudimos guardar la tarjeta.'
   } finally {
-    // El código de seguridad no se queda en la memoria del formulario.
+    // El código de seguridad y la clave no se quedan en la memoria del formulario.
     datos.cvv = ''
+    datos.clave = ''
     enviando.value = false
   }
 }
@@ -209,6 +214,13 @@ onBeforeUnmount(ocultar)
             </div>
 
             <div class="flex flex-row flex-wrap gap-1 sm:flex-col sm:items-start">
+              <p
+                v-if="tarjeta.verificada"
+                class="flex items-center gap-1 text-[12px] font-bold text-exito"
+              >
+                <BaseIcono nombre="candado" class="size-4" />
+                Verificada a tu nombre
+              </p>
               <p v-if="numero" class="text-[12px] font-bold text-aviso" role="status">
                 Se ocultará en {{ restante }} s.
               </p>
@@ -253,14 +265,6 @@ onBeforeUnmount(ocultar)
               @update:model-value="formatearNumero"
             />
             <BaseCampo
-              v-model="datos.titular"
-              etiqueta="Titular, como aparece en la tarjeta"
-              autocompletar="off"
-              :maximo="80"
-              :error="errores.titular"
-              class="sm:col-span-2"
-            />
-            <BaseCampo
               :model-value="datos.vence"
               etiqueta="Vence (MM/AA)"
               modo-entrada="numeric"
@@ -278,8 +282,39 @@ onBeforeUnmount(ocultar)
               :maximo="4"
               :error="errores.cvv"
             />
+            <BaseCampo
+              v-model="datos.clave"
+              etiqueta="Clave de internet"
+              tipo="password"
+              modo-entrada="numeric"
+              autocompletar="off"
+              :maximo="6"
+              :error="errores.clave"
+              :ayuda="
+                tarjeta?.con_clave
+                  ? 'La de tu banca por internet. Déjala vacía para usar la que ya guardaste.'
+                  : 'La de tu banca por internet: con ella verificamos que la tarjeta es tuya.'
+              "
+              class="sm:col-span-2"
+            />
+            <p
+              v-if="enviando"
+              role="status"
+              class="flex items-center gap-2 rounded-[7px] bg-acento-suave px-3 py-2 text-[12px] font-bold text-acento sm:col-span-2"
+            >
+              <span
+                aria-hidden="true"
+                class="size-3.5 shrink-0 animate-girar rounded-full border-2 border-current border-t-transparent"
+              />
+              Estamos verificando que la tarjeta esté a tu nombre.
+            </p>
             <div class="flex flex-col-reverse gap-2 sm:col-span-2 sm:flex-row sm:justify-end">
-              <BaseBoton v-if="tarjeta" variante="discreto" @click="editando = false">
+              <BaseBoton
+                v-if="tarjeta"
+                variante="discreto"
+                :deshabilitado="enviando"
+                @click="editando = false"
+              >
                 Cancelar
               </BaseBoton>
               <BaseBoton tipo="submit" :cargando="enviando">

@@ -26,7 +26,7 @@ const LISTA: ProveedorResumen[] = [
   },
 ]
 
-const listar = vi.fn(async (_archivados?: boolean) => LISTA)
+const listar = vi.fn<(archivados?: boolean) => Promise<typeof LISTA>>(async () => LISTA)
 vi.mock('../api/proveedores', () => ({ listarProveedores: (a?: boolean) => listar(a) }))
 
 async function montar() {

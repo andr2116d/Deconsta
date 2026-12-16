@@ -7,14 +7,17 @@ import { ENTIDADES, ES_ENTIDAD } from '../formato'
 
 /**
  * El banco, caja o financiera de una cuenta, elegido de la lista de entidades del Perú. Si no está,
- * «Otra entidad…» deja escribirla; un valor guardado que no está en la lista se muestra así.
+ * «Otra entidad…» deja escribirla; un valor guardado que no está en la lista se muestra así. Con
+ * `entidades`, solo esas y sin «Otra entidad…» (la cuenta del gerente: BCP o BBVA).
  */
 const banco = defineModel<string>({ required: true })
-defineProps<{ error?: string }>()
+const props = defineProps<{ error?: string; entidades?: Record<string, string[]> }>()
+const lista = computed(() => props.entidades ?? ENTIDADES)
+const conOtra = computed(() => !props.entidades)
 
 const OTRA = '__otra__'
 const id = useId()
-const otra = ref(Boolean(banco.value) && !ES_ENTIDAD(banco.value))
+const otra = ref(!props.entidades && Boolean(banco.value) && !ES_ENTIDAD(banco.value))
 const eleccion = computed({
   get: () => (otra.value ? OTRA : banco.value),
   set: (valor: string) => {
@@ -25,7 +28,7 @@ const eleccion = computed({
 
 // Si el valor cambia desde fuera (al editar otra cuenta), se vuelve a decidir cómo mostrarlo.
 watch(banco, (valor) => {
-  if (valor && !otra.value && !ES_ENTIDAD(valor)) otra.value = true
+  if (conOtra.value && valor && !otra.value && !ES_ENTIDAD(valor)) otra.value = true
 })
 </script>
 
@@ -40,10 +43,10 @@ watch(banco, (valor) => {
       :class="error && !otra ? 'border-error' : 'border-control'"
     >
       <option value="" disabled>Elige tu banco</option>
-      <optgroup v-for="(nombres, grupo) in ENTIDADES" :key="grupo" :label="grupo">
+      <optgroup v-for="(nombres, grupo) in lista" :key="grupo" :label="grupo">
         <option v-for="nombre in nombres" :key="nombre" :value="nombre">{{ nombre }}</option>
       </optgroup>
-      <option :value="OTRA">Otra entidad…</option>
+      <option v-if="conOtra" :value="OTRA">Otra entidad…</option>
     </select>
     <p v-if="error && !otra" class="-mt-3 mb-3 text-[12px] text-error">{{ error }}</p>
     <BaseCampo
