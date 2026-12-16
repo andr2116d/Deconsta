@@ -97,10 +97,7 @@ class RepositorioHistorialSql:
             parametros["estado"] = estado.value
         elif estado is EstadoFiltro.MORA:
             condiciones.append("EXISTS (SELECT 1 FROM mora m WHERE m.deuda_id = d.id)")
-        else:
-            # Sin un estado elegido, una deuda registrada con todas sus cuotas pagadas no se
-            # muestra: lo pagado consta en el reporte mensual.
-            condiciones.append(SIN_PAGAR_DEL_TODO)
+        # Sin un estado elegido se ve todo, también lo ya pagado: con su comprobante o constancia.
         if filtros.categoria_id:
             condiciones.append("d.categoria_id = :categoria_id")
             parametros["categoria_id"] = filtros.categoria_id

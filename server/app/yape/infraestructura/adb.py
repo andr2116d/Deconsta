@@ -11,6 +11,7 @@ rechaza no se reintenta, para no bloquear la cuenta.
 
 import io
 import logging
+import re
 import time
 from collections.abc import Callable
 from decimal import Decimal
@@ -24,6 +25,7 @@ from app.yape.dominio.modelos import (
     es_el_numero,
     importe_para_yape,
     leer_importe,
+    solo_digitos,
 )
 from app.yape.dominio.puertos import GuiaPantalla
 from app.yape.infraestructura.android import (
@@ -64,6 +66,24 @@ class PantallaYape(Pantalla):
     @property
     def constancia(self) -> bool:
         return self.texto("¡Yapeaste!") is not None
+
+
+# Si el celular no dice cuánto mide la barra de notificaciones: una proporción de la pantalla.
+BARRA_ARRIBA = 0.045
+# Veces que se escribe el número del proveedor si Yape no lo toma completo.
+INTENTOS_NUMERO = 3
+
+
+def _resultado_del_numero(pantalla: PantallaYape, numero: str) -> Nodo | None:
+    """El resultado de la búsqueda que es ese celular: un contacto guardado o, si no lo es, el
+    elemento que muestre el número."""
+    contactos = pantalla.recurso("contentContactItem")
+    for nodo in (*contactos, *pantalla.nodos):
+        if nodo.recurso == "textfield-filtrar-contacto":
+            continue
+        if es_el_numero(nodo.descripcion, numero) or es_el_numero(nodo.texto, numero):
+            return nodo
+    return None
 
 
 class CelularAdb(Android[PantallaYape]):
@@ -182,14 +202,12 @@ class CelularAdb(Android[PantallaYape]):
             objetivo="Llegar al buscador de contactos de Yapear",
         )
         self._tocar(campo)
-        self._pausa(0.5)
-        self._shell("input", "text", numero)
+        # El teclado tarda en abrirse: escrito muy pronto, Yape pierde dígitos.
+        self._pausa(0.8)
+        self._escribir_numero(numero)
         resultado = self._esperar(
-            lambda p: next(
-                (n for n in p.recurso("contentContactItem") if es_el_numero(n.descripcion, numero)),
-                None,
-            ),
-            15,
+            lambda p: _resultado_del_numero(p, numero),
+            20,
             "NUMERO_NO_ENCONTRADO",
             f"Yape no encontró el número que termina en {numero[-3:]}.",
         )
@@ -201,6 +219,24 @@ class CelularAdb(Android[PantallaYape]):
             f"Yape no dejó yapear al número que termina en {numero[-3:]}: revisa que tenga Yape.",
         )
         return _destinatario(pantalla)
+
+    def _escribir_numero(self, numero: str) -> None:
+        """Escribe el número y comprueba que el buscador lo tenga completo; si Yape perdió o
+        agregó dígitos, lo borra y lo vuelve a escribir."""
+        for _ in range(INTENTOS_NUMERO):
+            self._shell("input", "text", numero)
+            self._pausa(0.7)
+            buscador = next(iter(self._pantalla().recurso("textfield-filtrar-contacto")), None)
+            escrito = solo_digitos(buscador.texto if buscador else "")
+            # Sin buscador visible (ya muestra el resultado) o con el número completo: listo.
+            if buscador is None or escrito == numero:
+                return
+            self._shell("input", "keyevent", "KEYCODE_MOVE_END", *["KEYCODE_DEL"] * 15)
+            self._pausa(0.5)
+        raise FalloCelular(
+            "NUMERO_NO_ESCRITO",
+            f"Yape no tomó el número que termina en {numero[-3:]}: no se envió nada.",
+        )
 
     def _campo_importe(self, pantalla: PantallaYape) -> Nodo | None:
         return next((n for n in pantalla.nodos if n.clase == "EditText"), None)
@@ -258,11 +294,27 @@ class CelularAdb(Android[PantallaYape]):
                 en_duda=True,
             ) from error
 
+    def _barras(self) -> tuple[int, int | None]:
+        """Dónde terminan la barra de notificaciones (arriba) y empiezan los botones del sistema
+        (abajo), según el celular. Si no lo dice, se usa una proporción de la pantalla."""
+        try:
+            salida = self._shell("dumpsys", "window")
+        except FalloCelular:
+            return 0, None
+        texto = salida.decode(errors="ignore") if isinstance(salida, bytes) else str(salida)
+        arriba = re.search(r"type=statusBars frame=\[0,0\]\[\d+,(\d+)\]", texto)
+        abajo = re.search(r"type=navigationBars frame=\[0,(\d+)\]", texto)
+        return (
+            int(arriba.group(1)) if arriba else -1,
+            int(abajo.group(1)) if abajo else None,
+        )
+
     def _constancia(self, destinatario: str | None) -> Constancia:
         # La constancia aparece con una animación: se espera a que se asiente antes de capturarla.
         self._pausa(1.5)
         try:
             pantalla = self._pantalla()
+            barras = self._barras()
             imagen = self._adb("exec-out", "screencap", "-p")
         except FalloCelular as error:
             raise FalloCelular(
@@ -277,7 +329,7 @@ class CelularAdb(Android[PantallaYape]):
             None,
         )
         constancia = Constancia(
-            imagen=_recortar(imagen, corte),
+            imagen=_recortar(imagen, corte, barras),
             destinatario=_destinatario_constancia(pantalla) or destinatario,
             importe=importe,
         )
@@ -311,15 +363,22 @@ def _destinatario_constancia(pantalla: PantallaYape) -> str | None:
     return None
 
 
-def _recortar(png: bytes, hasta: int | None) -> bytes:
-    """Sin la publicidad que Yape pone debajo de la constancia."""
-    if not hasta:
-        return png
+def _recortar(png: bytes, hasta: int | None, barras: tuple[int, int | None] = (0, None)) -> bytes:
+    """Solo la constancia: sin la barra de notificaciones de arriba, sin los botones del sistema
+    de abajo y sin la publicidad que Yape pone debajo. Si el celular no dijo dónde están las
+    barras (-1 arriba), se usa una proporción de la pantalla."""
     try:
         with Image.open(io.BytesIO(png)) as imagen:
-            alto = min(imagen.height, max(hasta - 24, imagen.height // 3))
+            arriba, abajo = barras
+            if arriba < 0:
+                arriba = round(imagen.height * BARRA_ARRIBA)
+            fondo = imagen.height if abajo is None else min(abajo, imagen.height)
+            if hasta:
+                fondo = min(fondo, max(hasta - 24, imagen.height // 3))
+            if arriba <= 0 and fondo >= imagen.height:
+                return png
             salida = io.BytesIO()
-            imagen.crop((0, 0, imagen.width, alto)).save(salida, format="PNG")
+            imagen.crop((0, max(0, arriba), imagen.width, fondo)).save(salida, format="PNG")
             return salida.getvalue()
     except OSError:
         logger.warning("No se pudo recortar la constancia de Yape; se usa entera.")

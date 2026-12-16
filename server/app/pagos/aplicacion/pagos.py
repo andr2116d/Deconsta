@@ -928,7 +928,15 @@ class RegistrarPago(_OperacionPagos):
             # Con la deuda tomada, dos registros de la misma cuota van uno tras otro.
             deuda, cuota = self._cuota_por_pagar(uow, sesion, deuda_id, numero, bloquear=True)
             comprobantes = [
-                self._usable(uow, sesion, i, deuda.id, numero, omitir=omitir_verificacion or prueba)
+                self._usable(
+                    uow,
+                    sesion,
+                    i,
+                    deuda.id,
+                    numero,
+                    omitir=omitir_verificacion or prueba,
+                    por_yapeo=por_yapeo,
+                )
                 for i in ids
             ]
             leidos = [c.datos for c in comprobantes if c.datos]
@@ -1024,6 +1032,7 @@ class RegistrarPago(_OperacionPagos):
         cuota: int,
         *,
         omitir: bool = False,
+        por_yapeo: bool = False,
     ) -> Comprobante:
         comprobante = uow.comprobantes.por_id(comprobante_id, bloquear=True)
         # Solo quien lo subió lo usa.
@@ -1040,6 +1049,9 @@ class RegistrarPago(_OperacionPagos):
         if (comprobante.deuda_id, comprobante.cuota) != (deuda_id, cuota):
             raise ComprobanteNoUsable("COMPROBANTE_DE_OTRA_CUOTA")
         aceptados = OMITIBLES if omitir else {EstadoComprobante.LISTO}
+        if por_yapeo and omitir:
+            # Deconsta mismo pagó y vio la constancia: se registra aunque aún se esté leyendo.
+            aceptados = aceptados | {EstadoComprobante.ANALIZANDO}
         if comprobante.estado not in aceptados:
             raise ComprobanteNoUsable(ESTADOS_COMPROBANTE[comprobante.estado])
         return comprobante
