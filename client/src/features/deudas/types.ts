@@ -174,6 +174,8 @@ export interface OpcionesRegistro {
   pago_celular: boolean
   /** Los proveedores activos del espacio, para elegir a quién se le debe. */
   proveedores: { id: string; nombre: string; mora_diaria?: string | null }[]
+  /** Para el gerente: deudas de antes del registro simple que aún esperan su autorización. */
+  por_autorizar?: number
 }
 
 /** Deuda que ya usa un documento, en DOCUMENTO_YA_REGISTRADO. */

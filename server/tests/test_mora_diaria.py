@@ -13,9 +13,9 @@ from app.deudas.dominio.mora import error_tasa, formatear_tasa, mora_al, moras_a
 from tests.conftest import Equipo, FabricaCliente
 from tests.dobles import imagen
 from tests.test_categorias import sesion
-from tests.test_deudas import DEUDAS
+from tests.test_deudas import DEUDAS, notificaciones
 from tests.test_documentos import LEIDO, dobles
-from tests.test_pagos import PAGOS, comprobante, hoy, pagar, voucher
+from tests.test_pagos import PAGOS, comprobante, hoy, omitiendo, pagar, voucher
 from tests.test_proveedores import DATOS, PROVEEDORES, Cuenta
 from tests.test_registro_simple import SIN_FOTO
 from tests.test_yape import CLAVE, CelularFalso
@@ -202,3 +202,79 @@ def test_el_proveedor_propone_su_mora_y_el_boton_paga_la_cuota_con_la_de_hoy(
     pago = asistente.cliente.post(f"{YAPEOS}/{yapeo.json()['id']}/pago")
     assert pago.status_code == 201, pago.json()
     assert (pago.json()["importe"], pago.json()["mora"]) == ("102.00", "2.00")
+
+
+def test_la_mora_de_un_dia_menos_cuenta_como_completa(cliente: TestClient, equipo: Equipo) -> None:
+    asistente = sesion(cliente, equipo.asistente)
+    deuda = vencida(asistente, 3)
+
+    voucher(asistente, importe=Decimal("102.00"), codigo_pago=None)
+    leido = comprobante(asistente, deuda["id"], 411)
+    pago = pagar(asistente, deuda["id"], leido["id"]).json()
+
+    assert (pago["mora"], pago["mora_pendiente"]) == ("2.00", "0")
+
+
+def test_la_mora_pendiente_se_completa_por_partes_y_se_avisa_al_gerente(
+    cliente: TestClient, equipo: Equipo
+) -> None:
+    asistente = sesion(cliente, equipo.asistente)
+    deuda = vencida(asistente, 5)
+    voucher(asistente, importe=Decimal("100.00"), codigo_pago=None)
+    pago = pagar(asistente, deuda["id"], comprobante(asistente, deuda["id"], 412)["id"]).json()
+    assert pago["mora_pendiente"] == "5.00"
+
+    voucher(asistente, importe=Decimal("2.00"), codigo_pago=None, numero_operacion="0458500")
+    parte = comprobante(asistente, deuda["id"], 413)
+    assert parte["estado"] == "listo", parte["senales"]
+    assert [s["codigo"] for s in parte["senales"]] == ["MORA_PARCIAL"]
+    completo = asistente.post(f"{PAGOS}/{pago['id']}/mora", json={"comprobantes": [parte["id"]]})
+
+    assert completo.json()["mora_pendiente"] == "3.00"
+    gerente = sesion(cliente, equipo.gerente)
+    assert "MORA_COMPLETADA" in {n["tipo"] for n in notificaciones(gerente)}
+
+
+def test_sin_verificar_la_parte_de_la_mora_pagada_no_se_pierde(
+    cliente: TestClient, equipo: Equipo
+) -> None:
+    gerente = sesion(cliente, equipo.gerente)
+    deuda = vencida(gerente, 5)
+    voucher(gerente, importe=Decimal("103.00"), codigo_pago=None)
+    leido = comprobante(gerente, deuda["id"], 414)
+
+    pago = omitiendo(gerente, deuda["id"], leido["id"]).json()
+
+    assert (pago["importe"], pago["mora"], pago["mora_pendiente"]) == ("103.00", "3.00", "2.00")
+
+
+def test_la_mora_pendiente_de_una_deuda_anulada_ya_no_se_muestra(
+    cliente: TestClient, equipo: Equipo
+) -> None:
+    gerente = sesion(cliente, equipo.gerente)
+    # La cuota 1 se paga sin su mora; la 2 sigue por pagar, así que la deuda aún se anula.
+    deuda = vencida(
+        gerente,
+        2,
+        cuotas=[
+            {"vence_el": (hoy() - timedelta(days=2)).isoformat(), "importe": "100.00"},
+            {"vence_el": (hoy() + timedelta(days=28)).isoformat(), "importe": "100.00"},
+        ],
+    )
+    voucher(gerente, importe=Decimal("100.00"), codigo_pago=None)
+    pagar(gerente, deuda["id"], comprobante(gerente, deuda["id"], 415)["id"])
+    assert gerente.get(PANEL).json()["resumen"]["moras_pendientes"]
+
+    anulada = gerente.post(f"{DEUDAS}/{deuda['id']}/anulacion", json={"motivo": "Era otra"})
+
+    assert anulada.status_code == 200, anulada.json()
+    assert gerente.get(PANEL).json()["resumen"]["moras_pendientes"] == []
+
+
+def test_una_mora_escrita_con_notacion_rara_no_rompe(cliente: TestClient, equipo: Equipo) -> None:
+    asistente = sesion(cliente, equipo.asistente)
+
+    for valor in ("1e30", "Infinity", "NaN"):
+        assert error_tasa(valor) is not None
+        respuesta = asistente.post(DEUDAS, json={**SIN_FOTO, "mora_diaria": valor})
+        assert (respuesta.status_code, set(respuesta.json()["fields"])) == (422, {"mora_diaria"})

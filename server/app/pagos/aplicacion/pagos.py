@@ -876,7 +876,13 @@ class RegistrarPago(_OperacionPagos):
                 importe = sum((d.importe or Decimal("0") for d in leidos), Decimal("0"))
                 mora = self._suma_la_cuota(importe, esperada, pagado_el, len(comprobantes))
                 nivel = confianza(lista)
-            pendiente = max(Decimal("0"), debida.importe - mora) if debida.cobra else Decimal("0")
+            # La mora de un día más o uno menos cuenta como completa: no deja pendiente.
+            completa = esperada.mora_completa(importe, pagado_el)
+            pendiente = (
+                max(Decimal("0"), debida.importe - mora)
+                if debida.cobra and not completa
+                else Decimal("0")
+            )
             if debida.cobra:
                 lista = (*lista, _comprobacion_mora(debida, mora, pendiente))
             pago = Pago(
@@ -964,6 +970,10 @@ class RegistrarPago(_OperacionPagos):
         if mora and leido == cuota + mora:
             return leido, mora
         if esperada.mora_completa(leido, pagado_el):
+            return leido, leido - cuota
+        debida = esperada.mora_debida(pagado_el)
+        if debida.cobra and cuota < leido < cuota + debida.importe:
+            # Pagó parte de la mora: se cuenta y lo demás queda pendiente.
             return leido, leido - cuota
         return cuota, Decimal("0")
 
@@ -1071,7 +1081,7 @@ class CompletarMora(_OperacionPagos):
     ) -> PagoConDetalle:
         """Completa con otro voucher la mora diaria que faltó al pagar la cuota. El voucher se
         subió para esa cuota y su análisis lo comparó con la mora pendiente: puede pagarla toda o
-        una parte, nunca más."""
+        una parte, nunca más. Si la completa una asistente, el gerente recibe un aviso."""
         ids = list(dict.fromkeys(comprobante_ids))
         if not ids:
             mensaje = "Sube el comprobante del pago de la mora."
@@ -1081,6 +1091,7 @@ class CompletarMora(_OperacionPagos):
             raise PagoInvalido(mensaje, campos={"comprobantes": mensaje})
         self._cupo(sesion)
         usuario = sesion.usuario
+        avisos = Avisos(self._publicador)
         with self._unidad() as uow:
             self._sin_bloqueo(uow, sesion)
             pago = uow.pagos.por_id(pago_id, bloquear=True)
@@ -1140,7 +1151,23 @@ class CompletarMora(_OperacionPagos):
                     },
                 )
             )
+            if usuario.rol is Rol.ASISTENTE:
+                avisos.guardar(
+                    uow.notificaciones,
+                    nueva_notificacion(
+                        deuda.gerente_id,
+                        TipoNotificacion.MORA_COMPLETADA,
+                        f"pago:{pago.id}:mora:{comprobantes[0].id}",
+                        "Tu asistente completó una mora",
+                        f"Sumó {formatear_soles(importe)} de mora al pago de «{deuda.concepto}» "
+                        f"con otro voucher.{queda} Revísalo en el pago.",
+                        self._reloj(),
+                        deuda_id=deuda.id,
+                        cuenta_id=usuario.id,
+                    ),
+                )
             nombre = _nombre(uow, usuario.id, {})
+        avisos.enviar()
         return PagoConDetalle(pago, deuda.concepto, nombre)
 
 
