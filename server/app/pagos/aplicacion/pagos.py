@@ -1115,29 +1115,16 @@ class RegistrarPago(_OperacionPagos):
 
     @staticmethod
     def _aviso_yapeo(pago: Pago, deuda: Deuda, medio: str = "Yape") -> Notificacion:
+        """El pago hecho desde Deconsta, sin nombrar el medio con que se pagó."""
+        del medio
         cuota = f" (cuota {pago.cuota} de {len(deuda.cuotas)})" if len(deuda.cuotas) > 1 else ""
-        importe = formatear_soles(pago.importe)
-        if medio == "Yape":
-            cuerpo = (
-                f"Yapeó {importe} por «{deuda.concepto}»{cuota} desde tu Yape. El pago quedó "
-                "confirmado con la constancia de Yape."
-            )
-        elif medio.startswith("transferencia"):
-            cuerpo = (
-                f"Transfirió {importe} por «{deuda.concepto}»{cuota} desde tu cuenta del BCP. El "
-                "pago quedó confirmado con la constancia del BCP."
-            )
-        else:
-            cuerpo = (
-                f"Pagó {importe} por «{deuda.concepto}»{cuota} con {medio}. El pago quedó "
-                f"confirmado con la constancia de {medio}."
-            )
         return nueva_notificacion(
             deuda.gerente_id,
             TipoNotificacion.PAGO_CONFIRMADO,
             f"pago:{pago.id}:yapeo",
-            f"Tu asistente pagó con {medio}",
-            cuerpo,
+            "Tu asistente pagó una deuda",
+            f"Pagó {formatear_soles(pago.importe)} por «{deuda.concepto}»{cuota}. El pago quedó "
+            "confirmado con su constancia.",
             pago.registrado_en,
             deuda_id=deuda.id,
             cuenta_id=pago.registrado_por,
