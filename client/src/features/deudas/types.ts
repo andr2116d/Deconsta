@@ -94,6 +94,8 @@ export interface Cuota {
   importe: string
   /** Sin pago vigente, la cuota falta pagarse. */
   pago: EstadoPago | null
+  /** Lo que faltó de la mora diaria cuando se pagó sin ella; "0" si nada. */
+  mora_pendiente?: string
 }
 
 export interface Deuda {
@@ -125,6 +127,11 @@ export interface Deuda {
   motivo_decision: string | null
   /** Días desde que venció su primera cuota, contados por el backend; null si no está vencida. */
   vencida_hace: number | null
+  /** Porcentaje diario de mora («1.00»); null si no cobra. */
+  mora_diaria?: string | null
+  /** La mora de hoy de su primera cuota sin pagar y los días de atraso que cuenta. */
+  mora_hoy?: string
+  mora_dias?: number
 }
 
 export interface DeudaDetalle extends Deuda {
@@ -155,6 +162,8 @@ export interface NuevaDeuda {
   titular_tipo_documento: TipoDocumentoTitular | null
   titular_numero_documento: string | null
   codigo_pago: string | null
+  /** Porcentaje diario de mora («1», «0.5»); null si no cobra. */
+  mora_diaria?: string | null
 }
 
 /** Cómo se registra una deuda en el espacio (GET /deudas/registro). */
@@ -164,7 +173,7 @@ export interface OpcionesRegistro {
   /** Si se puede pagar desde el celular de pagos: con él, «Registrar y pagar». */
   pago_celular: boolean
   /** Los proveedores activos del espacio, para elegir a quién se le debe. */
-  proveedores: { id: string; nombre: string }[]
+  proveedores: { id: string; nombre: string; mora_diaria?: string | null }[]
 }
 
 /** Deuda que ya usa un documento, en DOCUMENTO_YA_REGISTRADO. */

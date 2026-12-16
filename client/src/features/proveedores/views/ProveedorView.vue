@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tasa } from '@/features/deudas/mora'
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 
@@ -224,9 +225,15 @@ onMounted(cargar)
               <dt class="text-[12px] font-bold text-secundario">Correo</dt>
               <dd class="break-all">{{ proveedor.correo ?? '—' }}</dd>
             </div>
-            <div class="sm:col-span-2 lg:col-span-4">
+            <div class="sm:col-span-2 lg:col-span-3">
               <dt class="text-[12px] font-bold text-secundario">Dirección</dt>
               <dd>{{ proveedor.direccion ?? '—' }}</dd>
+            </div>
+            <div>
+              <dt class="text-[12px] font-bold text-secundario">Mora por atraso</dt>
+              <dd>
+                {{ proveedor.mora_diaria ? `${tasa(proveedor.mora_diaria)} diario` : 'No cobra' }}
+              </dd>
             </div>
           </dl>
           <p class="mt-4 text-[11px] text-secundario">

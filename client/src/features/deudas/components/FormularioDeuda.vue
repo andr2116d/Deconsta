@@ -19,6 +19,7 @@ import BaseIcono from '@/shared/components/BaseIcono.vue'
 import { registrarDeuda } from '../api/deudas'
 import { LUGARES_PAGO, textoVencida, TIPOS_DOCUMENTO } from '../catalogo'
 import { cuotasPropuestas } from '../cuotas'
+import { aTasa, errorTasa, moraPorDia, tasa } from '../mora'
 import type { CuotaNueva, Documento, LugarPago, OpcionesRegistro, RegistroDeuda } from '../types'
 import TablaCuotas from './TablaCuotas.vue'
 
@@ -57,6 +58,8 @@ const idProveedor = useId()
 const idLugar = useId()
 const idCategoria = useId()
 const idCuotas = useId()
+const idMora = useId()
+const idAyudaMora = useId()
 const raiz = ref<HTMLFormElement>()
 
 const iniciales = cuotasPropuestas(propuesta)
@@ -73,6 +76,7 @@ const datos = reactive({
   titular_numero: propuesta?.titular_numero_documento ?? '',
   codigo_pago: propuesta?.codigo_pago ?? '',
   proveedor_id: props.documento?.proveedor?.id ?? '',
+  mora_diaria: '',
 })
 // En el registro simple, una sola cuota.
 if (props.opciones?.simple) datos.en_cuotas = false
@@ -85,6 +89,44 @@ const puedePagar = computed(
     Boolean(datos.proveedor_id) &&
     Boolean(props.opciones?.pago_celular),
 )
+// La mora diaria la propone el proveedor elegido; si se escribe a mano, ya no se reemplaza.
+const moraEditada = ref(false)
+const proveedorElegido = computed(
+  () => props.opciones?.proveedores.find((p) => p.id === datos.proveedor_id) ?? null,
+)
+watch(
+  proveedorElegido,
+  (proveedor) => {
+    if (moraEditada.value) return
+    datos.mora_diaria = proveedor?.mora_diaria ? `${Number(proveedor.mora_diaria)}` : ''
+  },
+  { immediate: true },
+)
+const errorMora = computed(() => errorTasa(datos.mora_diaria))
+const avisoMora = computed(() => {
+  if (!datos.mora_diaria.trim() || errorMora.value) return null
+  const importe = (datos.en_cuotas ? datos.cuotas[0]?.importe : datos.importe) ?? ''
+  const porDia = moraPorDia(importe, datos.mora_diaria)
+  const monto = Number.parseFloat(importe.replace(',', '.'))
+  const cuanto = porDia
+    ? `Cada día de atraso suma S/ ${porDia.toFixed(2)} (${tasa(datos.mora_diaria)} de S/ ${monto.toFixed(2)}), desde el día siguiente al vencimiento.`
+    : `Cada día de atraso suma el ${tasa(datos.mora_diaria)} del importe, desde el día siguiente al vencimiento.`
+  const origen =
+    proveedorElegido.value?.mora_diaria && !moraEditada.value
+      ? ` La propone ${proveedorElegido.value.nombre}; puedes cambiarla solo para esta deuda.`
+      : ''
+  return `${cuanto}${origen}`
+})
+/** Con mora y ya vencida: lo que se debe hoy, con los días de atraso. */
+const moraVencida = computed(() => {
+  if (!vencidaHace.value || !datos.mora_diaria.trim() || errorMora.value) return null
+  const importe = (datos.en_cuotas ? datos.cuotas[0]?.importe : datos.importe) ?? ''
+  const porDia = moraPorDia(importe, datos.mora_diaria)
+  if (!porDia) return null
+  const monto = Number.parseFloat(importe.replace(',', '.'))
+  const mora = porDia * vencidaHace.value
+  return `S/ ${(monto + mora).toFixed(2)}: S/ ${monto.toFixed(2)} y S/ ${mora.toFixed(2)} de mora`
+})
 const errores = ref<Record<string, string>>({})
 const fallo = ref<ErrorApi | null>(null)
 const enviando = ref(false)
@@ -194,6 +236,11 @@ async function enfocarError() {
 
 async function enviar(pagar = false) {
   if (enviando.value) return
+  if (errorMora.value) {
+    errores.value = { mora_diaria: errorMora.value }
+    await enfocarError()
+    return
+  }
   enviando.value = true
   pagando.value = pagar
   fallo.value = null
@@ -214,6 +261,7 @@ async function enviar(pagar = false) {
       titular_tipo_documento: datos.titular_tipo,
       titular_numero_documento: datos.titular_tipo ? datos.titular_numero : null,
       codigo_pago: datos.codigo_pago || null,
+      mora_diaria: aTasa(datos.mora_diaria),
     })
     emit('registrada', registro, pagar && puedePagar.value)
   } catch (error) {
@@ -301,8 +349,14 @@ async function enviar(pagar = false) {
         </Transition>
       </div>
       <BaseAviso v-if="vencidaHace" tono="aviso" :titulo="textoVencida(vencidaHace)">
-        Puedes registrarla y pagarla igual. Antes de pagar, confirma con la empresa si cobra mora
-        por los días de retraso.
+        Puedes registrarla y pagarla igual.
+        <template v-if="moraVencida">
+          Con la mora de {{ tasa(datos.mora_diaria) }} diario, hoy se deben {{ moraVencida }}.
+        </template>
+        <template v-else>
+          Antes de pagar, confirma con la empresa si cobra mora por los días de retraso y, si la
+          cobra, escríbela abajo.
+        </template>
       </BaseAviso>
     </section>
 
@@ -458,6 +512,53 @@ async function enviar(pagar = false) {
           {{ errores.lugares_pago }}
         </p>
       </fieldset>
+    </section>
+
+    <section class="border-b border-borde py-5">
+      <h2 class="text-[14px] font-extrabold">Mora por atraso</h2>
+      <p class="mt-1 max-w-[62ch] text-[12px] text-secundario">
+        Si la empresa cobra un porcentaje por cada día de atraso, como un banco, escríbelo: así
+        sabrás cuánto pagar si se vence.
+      </p>
+      <div class="mt-3 flex flex-col gap-1.5 sm:max-w-[240px]">
+        <label :for="idMora" class="text-[12px] font-bold">Mora diaria (opcional)</label>
+        <div class="relative">
+          <input
+            :id="idMora"
+            v-model="datos.mora_diaria"
+            inputmode="decimal"
+            autocomplete="off"
+            placeholder="Ej. 1"
+            :aria-invalid="errores.mora_diaria || errorMora ? 'true' : undefined"
+            :aria-describedby="idAyudaMora"
+            class="min-h-[46px] w-full rounded-[7px] border bg-white pr-9 pl-3 text-[14px] tabular-nums"
+            :class="
+              errores.mora_diaria || errorMora
+                ? 'border-error'
+                : 'border-control hover:border-tinta'
+            "
+            @input="moraEditada = true"
+          />
+          <span
+            aria-hidden="true"
+            class="pointer-events-none absolute inset-y-0 right-3 grid place-items-center text-[13px] font-bold text-secundario"
+          >
+            %
+          </span>
+        </div>
+      </div>
+      <p
+        :id="idAyudaMora"
+        class="mt-2 max-w-[62ch] text-[12px]"
+        :class="errores.mora_diaria || errorMora ? 'text-error' : 'text-secundario'"
+      >
+        {{
+          errores.mora_diaria ||
+          errorMora ||
+          avisoMora ||
+          'Déjalo vacío si no cobra mora o no lo sabes.'
+        }}
+      </p>
     </section>
 
     <div class="pt-5">
