@@ -143,64 +143,78 @@ onMounted(cargar)
       <SelloCifrado class="mb-4" />
 
       <div class="grid gap-4 lg:grid-cols-2">
-        <section class="rounded-[16px] border border-borde bg-white p-5 sm:p-6">
-          <h2 class="mb-4 flex items-center gap-2 text-[15px] font-extrabold">
-            <BaseIcono nombre="billetera" class="size-4 text-acento" />
-            Billetera digital
-          </h2>
-          <div v-if="proveedor.billetera" class="flex items-center justify-between gap-3">
-            <div>
-              <p class="text-[12px] font-bold text-secundario">
-                {{ BILLETERAS[proveedor.billetera.tipo] }}
-              </p>
-              <p class="text-[22px] font-extrabold tracking-[-0.01em] tabular-nums">
-                {{ celular(proveedor.billetera.numero) }}
-              </p>
-            </div>
-            <BaseBoton
-              variante="secundario"
-              @click="copiar('billetera', proveedor.billetera.numero)"
-            >
-              <BaseIcono :nombre="copiado === 'billetera' ? 'check' : 'copiar'" class="size-4" />
-              {{ copiado === 'billetera' ? 'Copiado' : 'Copiar' }}
-            </BaseBoton>
-          </div>
-          <p v-else class="text-[13px] text-secundario">Sin billetera registrada.</p>
-        </section>
-
-        <section class="rounded-[16px] border border-borde bg-white p-5 sm:p-6">
+        <section class="rounded-[16px] border border-borde bg-white p-5 sm:p-6 lg:col-span-2">
           <h2 class="mb-4 flex items-center gap-2 text-[15px] font-extrabold">
             <BaseIcono nombre="banco" class="size-4 text-acento" />
-            Cuenta bancaria
+            Cómo pagarle
           </h2>
-          <dl v-if="proveedor.cuenta" class="flex flex-col gap-3">
-            <div class="flex items-center justify-between gap-3">
-              <div>
-                <dt class="text-[12px] font-bold text-secundario">
-                  {{ proveedor.cuenta.banco }}, {{ TIPOS_CUENTA[proveedor.cuenta.tipo] }} en
-                  {{ MONEDAS[proveedor.cuenta.moneda].toLowerCase() }}
-                </dt>
-                <dd class="text-[18px] font-extrabold tabular-nums">
-                  {{ proveedor.cuenta.numero }}
-                </dd>
-              </div>
-              <BaseBoton variante="secundario" @click="copiar('cuenta', proveedor.cuenta.numero)">
-                <BaseIcono :nombre="copiado === 'cuenta' ? 'check' : 'copiar'" class="size-4" />
-                {{ copiado === 'cuenta' ? 'Copiado' : 'Copiar' }}
-              </BaseBoton>
+          <div class="grid gap-5 lg:grid-cols-[3fr_2fr] lg:gap-0">
+            <div class="lg:pr-6">
+              <h3 class="mb-3 flex items-center gap-2 text-[13px] font-extrabold">
+                Cuenta bancaria
+                <span
+                  class="rounded-full bg-acento-suave px-2 py-0.5 text-[10px] font-bold text-acento"
+                >
+                  Principal
+                </span>
+              </h3>
+              <dl v-if="proveedor.cuenta" class="flex flex-col gap-3">
+                <div class="flex items-center justify-between gap-3">
+                  <div>
+                    <dt class="text-[12px] font-bold text-secundario">
+                      {{ proveedor.cuenta.banco }}, {{ TIPOS_CUENTA[proveedor.cuenta.tipo] }} en
+                      {{ MONEDAS[proveedor.cuenta.moneda].toLowerCase() }}
+                    </dt>
+                    <dd class="text-[18px] font-extrabold tabular-nums">
+                      {{ proveedor.cuenta.numero }}
+                    </dd>
+                  </div>
+                  <BaseBoton
+                    variante="secundario"
+                    @click="copiar('cuenta', proveedor.cuenta.numero)"
+                  >
+                    <BaseIcono :nombre="copiado === 'cuenta' ? 'check' : 'copiar'" class="size-4" />
+                    {{ copiado === 'cuenta' ? 'Copiado' : 'Copiar' }}
+                  </BaseBoton>
+                </div>
+                <div v-if="proveedor.cuenta.cci" class="flex items-center justify-between gap-3">
+                  <div>
+                    <dt class="text-[12px] font-bold text-secundario">CCI</dt>
+                    <dd class="text-[15px] font-bold tabular-nums">{{ proveedor.cuenta.cci }}</dd>
+                  </div>
+                  <BaseBoton variante="secundario" @click="copiar('cci', proveedor.cuenta.cci)">
+                    <BaseIcono :nombre="copiado === 'cci' ? 'check' : 'copiar'" class="size-4" />
+                    {{ copiado === 'cci' ? 'Copiado' : 'Copiar' }}
+                  </BaseBoton>
+                </div>
+              </dl>
+              <p v-else class="text-[13px] text-secundario">Sin cuenta registrada.</p>
             </div>
-            <div v-if="proveedor.cuenta.cci" class="flex items-center justify-between gap-3">
-              <div>
-                <dt class="text-[12px] font-bold text-secundario">CCI</dt>
-                <dd class="text-[15px] font-bold tabular-nums">{{ proveedor.cuenta.cci }}</dd>
+            <div class="border-t border-borde pt-5 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6">
+              <h3 class="mb-3 text-[13px] font-extrabold">Billetera digital</h3>
+              <div v-if="proveedor.billetera" class="flex items-center justify-between gap-3">
+                <div>
+                  <p class="text-[12px] font-bold text-secundario">
+                    {{ BILLETERAS[proveedor.billetera.tipo] }}
+                  </p>
+                  <p class="text-[22px] font-extrabold tracking-[-0.01em] tabular-nums">
+                    {{ celular(proveedor.billetera.numero) }}
+                  </p>
+                </div>
+                <BaseBoton
+                  variante="secundario"
+                  @click="copiar('billetera', proveedor.billetera.numero)"
+                >
+                  <BaseIcono
+                    :nombre="copiado === 'billetera' ? 'check' : 'copiar'"
+                    class="size-4"
+                  />
+                  {{ copiado === 'billetera' ? 'Copiado' : 'Copiar' }}
+                </BaseBoton>
               </div>
-              <BaseBoton variante="secundario" @click="copiar('cci', proveedor.cuenta.cci)">
-                <BaseIcono :nombre="copiado === 'cci' ? 'check' : 'copiar'" class="size-4" />
-                {{ copiado === 'cci' ? 'Copiado' : 'Copiar' }}
-              </BaseBoton>
+              <p v-else class="text-[13px] text-secundario">Sin billetera registrada.</p>
             </div>
-          </dl>
-          <p v-else class="text-[13px] text-secundario">Sin cuenta registrada.</p>
+          </div>
         </section>
 
         <section class="rounded-[16px] border border-borde bg-white p-5 sm:p-6 lg:col-span-2">
