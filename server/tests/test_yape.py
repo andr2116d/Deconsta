@@ -106,6 +106,8 @@ class YapeFalso:
     pierde_digito: int = 0
     # El resultado de la búsqueda: un contacto guardado o un número que no lo es.
     recurso_resultado: str = "contentContactItem"
+    # Si el celular informa dónde están la barra de notificaciones y los botones del sistema.
+    con_barras: bool = True
     limite_diario: str = "2000"
     # El celular: pantalla apagada, bloqueo con PIN y apps abiertas en Recientes.
     encendido: bool = True
@@ -341,7 +343,13 @@ class YapeFalso:
         elif argumentos[1:3] == ["input", "keyevent"] and "KEYCODE_DEL" in argumentos:
             self.importe = ""
         elif argumentos[1:3] == ["dumpsys", "window"]:
-            return f"isKeyguardShowing={str(self.bloqueado).lower()}".encode()
+            barras = (
+                "InsetsSource id=1 type=statusBars frame=[0,0][1080,101] visible=true\n"
+                "InsetsSource id=2 type=navigationBars frame=[0,2205][1080,2340] visible=true\n"
+                if self.con_barras
+                else ""
+            )
+            return f"{barras}isKeyguardShowing={str(self.bloqueado).lower()}".encode()
         elif argumentos[1:3] == ["dumpsys", "power"]:
             return f"mWakefulness={'Awake' if self.encendido else 'Dozing'}".encode()
         elif argumentos[1:3] == ["input", "keyevent"]:
@@ -413,6 +421,25 @@ def test_yapea_de_principio_a_fin() -> None:
     # Sin la publicidad de debajo.
     with Image.open(io.BytesIO(constancia.imagen)) as imagen:
         assert imagen.height < 1875
+
+
+def test_la_constancia_sale_sin_la_barra_de_notificaciones_ni_los_botones() -> None:
+    yape = YapeFalso()
+
+    constancia = celular(yape).yapear(NUMERO, Decimal("1.00"), CLAVE, lambda _: None)
+
+    # Desde debajo de la barra (101) hasta antes de la publicidad (1875 - 24).
+    with Image.open(io.BytesIO(constancia.imagen)) as imagen:
+        assert imagen.height == 1851 - 101
+
+
+def test_sin_medidas_de_las_barras_recorta_una_proporcion() -> None:
+    yape = YapeFalso(con_barras=False)
+
+    constancia = celular(yape).yapear(NUMERO, Decimal("1.00"), CLAVE, lambda _: None)
+
+    with Image.open(io.BytesIO(constancia.imagen)) as imagen:
+        assert imagen.height == 1851 - round(2340 * 0.045)
 
 
 def test_el_simulacro_no_toca_yapear() -> None:
