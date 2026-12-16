@@ -15,7 +15,8 @@ import SelectorBanco from '../components/SelectorBanco.vue'
 import { BILLETERAS, MONEDAS, TIPOS_CUENTA, rucValido } from '../formato'
 import type { DatosProveedor, Moneda, TipoBilletera, TipoCuenta } from '../types'
 
-/** Registrar un proveedor o editar uno: sus datos, su contacto y cómo pagarle. */
+/** Registrar un proveedor o editar uno: sus datos, su mora y cómo pagarle. El contacto ya no se
+ * pide: si lo tenía, se conserva al editar. */
 const route = useRoute()
 const router = useRouter()
 const sesion = useSesionStore()
@@ -166,31 +167,6 @@ async function guardar() {
 
       <fieldset class="rounded-[16px] border border-borde bg-white p-5 sm:p-6">
         <legend class="flex items-center gap-2 px-1 text-[15px] font-extrabold">
-          <BaseIcono nombre="persona" class="size-4 text-acento" />
-          Contacto (opcional)
-        </legend>
-        <div class="mt-2 grid gap-x-4 sm:grid-cols-2">
-          <BaseCampo v-model="datos.contacto" etiqueta="Persona de contacto" :maximo="80" />
-          <BaseCampo
-            v-model="datos.telefono"
-            etiqueta="Teléfono"
-            tipo="tel"
-            modo-entrada="tel"
-            :error="errores.telefono"
-          />
-          <BaseCampo
-            v-model="datos.correo"
-            etiqueta="Correo"
-            tipo="email"
-            modo-entrada="email"
-            :error="errores.correo"
-          />
-          <BaseCampo v-model="datos.direccion" etiqueta="Dirección" :maximo="160" />
-        </div>
-      </fieldset>
-
-      <fieldset class="rounded-[16px] border border-borde bg-white p-5 sm:p-6">
-        <legend class="flex items-center gap-2 px-1 text-[15px] font-extrabold">
           <BaseIcono nombre="calendario" class="size-4 text-acento" />
           Mora por atraso (opcional)
         </legend>
@@ -204,8 +180,8 @@ async function guardar() {
           />
         </div>
         <p class="mt-1 max-w-[62ch] text-[12px] text-secundario">
-          Si cobra un porcentaje por cada día de atraso, como un banco, escríbelo. Lo propondremos
-          al registrar sus deudas y se podrá cambiar para cada una.
+          Si cobra un porcentaje por cada día de atraso, como un banco, escríbelo. Se aplicará a sus
+          deudas; en cada una se podrá desactivar si no tiene mora.
         </p>
       </fieldset>
 

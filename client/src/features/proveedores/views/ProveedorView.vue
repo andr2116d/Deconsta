@@ -205,29 +205,13 @@ onMounted(cargar)
 
         <section class="rounded-[16px] border border-borde bg-white p-5 sm:p-6 lg:col-span-2">
           <h2 class="mb-4 flex items-center gap-2 text-[15px] font-extrabold">
-            <BaseIcono nombre="persona" class="size-4 text-acento" />
-            Contacto
+            <BaseIcono nombre="proveedor" class="size-4 text-acento" />
+            Otros datos
           </h2>
-          <dl class="grid gap-x-6 gap-y-3 text-[13px] sm:grid-cols-2 lg:grid-cols-4">
+          <dl class="grid gap-x-6 gap-y-3 text-[13px] sm:grid-cols-2">
             <div>
               <dt class="text-[12px] font-bold text-secundario">Nombre comercial</dt>
               <dd>{{ proveedor.nombre_comercial ?? '—' }}</dd>
-            </div>
-            <div>
-              <dt class="text-[12px] font-bold text-secundario">Persona de contacto</dt>
-              <dd>{{ proveedor.contacto ?? '—' }}</dd>
-            </div>
-            <div>
-              <dt class="text-[12px] font-bold text-secundario">Teléfono</dt>
-              <dd class="tabular-nums">{{ proveedor.telefono ?? '—' }}</dd>
-            </div>
-            <div>
-              <dt class="text-[12px] font-bold text-secundario">Correo</dt>
-              <dd class="break-all">{{ proveedor.correo ?? '—' }}</dd>
-            </div>
-            <div class="sm:col-span-2 lg:col-span-3">
-              <dt class="text-[12px] font-bold text-secundario">Dirección</dt>
-              <dd>{{ proveedor.direccion ?? '—' }}</dd>
             </div>
             <div>
               <dt class="text-[12px] font-bold text-secundario">Mora por atraso</dt>
