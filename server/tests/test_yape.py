@@ -2,6 +2,7 @@
 casos de uso con un celular falso."""
 
 import io
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -101,6 +102,10 @@ class YapeFalso:
     clave_correcta: bool = True
     muestra_constancia: bool = True
     resultado: str = "Nicolás UPAO, 974 772 906, "
+    # Cuántas veces el teclado pierde el primer dígito del número al escribirlo.
+    pierde_digito: int = 0
+    # El resultado de la búsqueda: un contacto guardado o un número que no lo es.
+    recurso_resultado: str = "contentContactItem"
     limite_diario: str = "2000"
     # El celular: pantalla apagada, bloqueo con PIN y apps abiertas en Recientes.
     encendido: bool = True
@@ -214,11 +219,13 @@ class YapeFalso:
             )
             if p == "buscar":
                 return [campo]
+            # Con el número incompleto, Yape no muestra a nadie.
+            completo = len(re.sub(r"\D", "", self.textos[-1])) == 9
             return [
                 campo,
                 Elemento(
-                    descripcion=self.resultado,
-                    recurso="contentContactItem",
+                    descripcion=self.resultado if completo else "",
+                    recurso=self.recurso_resultado,
                     clase="Button",
                     limites=(0, 612, 1080, 852),
                     al_tocar=self._ir("importe"),
@@ -322,7 +329,11 @@ class YapeFalso:
                     elemento.al_tocar()
                     break
         elif argumentos[1:3] == ["input", "text"]:
-            self.textos.append(argumentos[3])
+            texto = argumentos[3]
+            if self.pantalla in ("buscar", "resultados") and self.pierde_digito:
+                self.pierde_digito -= 1
+                texto = texto[1:]
+            self.textos.append(texto)
             if self.pantalla == "buscar":
                 self.pantalla = "resultados"
             elif self.pantalla == "importe":
@@ -426,6 +437,33 @@ def test_no_yapea_si_el_numero_no_es_el_del_proveedor() -> None:
     assert error.value.codigo == "NUMERO_NO_ENCONTRADO"
     assert not error.value.en_duda
     assert not yape.enviado
+
+
+def test_si_yape_pierde_un_digito_vuelve_a_escribir_el_numero() -> None:
+    yape = YapeFalso(pierde_digito=1)
+
+    celular(yape).yapear(NUMERO, Decimal("1.00"), CLAVE, lambda _: None)
+
+    assert yape.textos[:2] == [NUMERO[1:], NUMERO]
+    assert yape.enviado
+
+
+def test_si_yape_nunca_toma_el_numero_no_envia_nada() -> None:
+    yape = YapeFalso(pierde_digito=5)
+
+    with pytest.raises(FalloCelular) as error:
+        celular(yape).yapear(NUMERO, Decimal("1"), CLAVE, lambda _: None)
+
+    assert error.value.codigo == "NUMERO_NO_ESCRITO"
+    assert not yape.enviado
+
+
+def test_encuentra_un_numero_que_no_es_un_contacto_guardado() -> None:
+    yape = YapeFalso(resultado="Yapear a 974 772 906", recurso_resultado="resultado-numero")
+
+    celular(yape).yapear(NUMERO, Decimal("1.00"), CLAVE, lambda _: None)
+
+    assert yape.enviado
 
 
 def test_cierra_todo_antes_de_abrir_yape() -> None:
