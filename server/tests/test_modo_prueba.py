@@ -1,7 +1,7 @@
 """El modo prueba, para una demostración: lo activa y lo apaga solo el gerente, lo ve todo el
 espacio y, mientras está activo, no se comprueba a nombre de quién están las cuentas (del
-proveedor ni del gerente) y se aceptan documentos y vouchers inventados, revisando monto y
-fecha."""
+proveedor ni del gerente), se aceptan documentos inventados y el voucher no se revisa: cualquier
+foto paga la cuota."""
 
 from decimal import Decimal
 
@@ -9,7 +9,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.acceso.dominio.modelos import Rol
-from app.deudas.dominio.modelos import LugarPago
 from app.yape.dominio.errores import YapeSinConfigurar
 from app.yape.dominio.modelos import Envio, Paso, TitularBilletera
 from app.yape.infraestructura.bcp import CelularBcp
@@ -21,7 +20,7 @@ from tests.test_bcp import BcpFalso, Tiempo, transferir
 from tests.test_categorias import sesion
 from tests.test_documentos import LEIDO, dobles
 from tests.test_documentos import subir as subir_documento
-from tests.test_pagos import comprobante, pagar, voucher
+from tests.test_pagos import comprobante, pagar
 from tests.test_registro_simple import SIN_FOTO
 from tests.test_tarjeta_verificada import TARJETA
 from tests.test_yape import (
@@ -62,33 +61,6 @@ def test_solo_el_gerente_lo_activa_y_todo_el_espacio_lo_ve(
 
     assert asistente.get(MODO).json()["activo"] is True
     assert gerente.put(MODO, json={"activo": False}).json() == {"activo": False, "desde": None}
-
-
-def test_en_prueba_se_aceptan_vouchers_inventados_pero_se_revisa_el_monto(
-    cliente: TestClient, equipo: Equipo
-) -> None:
-    sesion(cliente, equipo.gerente).put(MODO, json={"activo": True})
-    asistente = sesion(cliente, equipo.asistente)
-    deuda = asistente.post(DEUDAS, json=SIN_FOTO).json()["deuda"]
-
-    dobles(cliente).revisor.veredicto_comprobante = "alterado"
-    voucher(asistente, importe=Decimal("250.00"), codigo_pago=None)
-    inventado = comprobante(asistente, deuda["id"], 501)
-    assert inventado["estado"] == "listo", inventado["senales"]
-    assert {s["riesgo"] for s in inventado["senales"]} <= {"bajo", "medio"}
-
-    voucher(
-        asistente,
-        importe=Decimal("10.00"),
-        codigo_pago=None,
-        numero_operacion="0458400",
-        lugar=LugarPago.BILLETERA,
-    )
-    otro_monto = comprobante(asistente, deuda["id"], 502)
-    assert otro_monto["estado"] == "rechazado"
-    assert "MONTO_MENOR" in {s["codigo"] for s in otro_monto["senales"]}
-    # En prueba un rechazo no cuenta para bloquear el registro de pagos.
-    assert otro_monto["registro_bloqueado"] is False
 
 
 def test_en_prueba_el_documento_dudoso_de_la_asistente_se_registra(
@@ -219,15 +191,18 @@ def test_en_prueba_cualquier_foto_paga_la_cuota_completa(
         "deuda"
     ]
 
-    # Una foto que no se puede leer, y la misma foto para las dos deudas.
+    # Una foto que no se puede leer, y la misma foto para las dos deudas: no se revisa.
     dobles(cliente).lector.texto = "~~ ::"
+    revisados = dobles(cliente).revisor.comprobantes_revisados
     pagos = []
     for deuda in (primera, segunda):
         subido = comprobante(asistente, deuda["id"], 601)
-        assert subido["estado"] in {"ilegible", "listo", "rechazado"}, subido
+        assert subido["estado"] == "listo", subido
+        assert [s["codigo"] for s in subido["senales"]] == ["MODO_PRUEBA"]
         respuesta = pagar(asistente, deuda["id"], subido["id"])
         assert respuesta.status_code == 201, respuesta.json()
         pagos.append(respuesta.json())
 
+    assert dobles(cliente).revisor.comprobantes_revisados == revisados
     assert [(p["estado"], p["importe"]) for p in pagos] == [("confirmado", "250.00")] * 2
     assert asistente.get("/api/v1/pagos/por-pagar").json()["cuotas"] == []
