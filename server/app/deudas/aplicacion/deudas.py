@@ -28,6 +28,7 @@ from app.deudas.dominio.errores import (
     DocumentoNoRegistrable,
 )
 from app.deudas.dominio.modelos import Cuota, Deuda, EstadoDeuda, MotivoEspera
+from app.deudas.dominio.mora import a_tasa, error_tasa
 from app.deudas.dominio.puertos import FabricaUnidadDeudas, UnidadDeudas
 from app.deudas.dominio.registro import (
     CuotaEnviada,
@@ -98,6 +99,8 @@ class NuevaDeuda:
     codigo_pago: str | None = None
     # El proveedor a quien se le debe, elegido de la lista; si no, se reconoce por el RUC leído.
     proveedor_id: UUID | None = None
+    # El porcentaje diario de mora: el formulario propone el del proveedor y se puede cambiar.
+    mora_diaria: str | None = None
 
 
 @dataclass(frozen=True)
@@ -206,6 +209,8 @@ class RegistrarDeuda(_OperacionDeudas):
             hoy=self._hoy(),
             lugares_obligatorios=not self._simple,
         )
+        if mensaje := error_tasa(nueva.mora_diaria):
+            raise DeudaInvalida(mensaje, campos={"mora_diaria": mensaje})
         if nueva.documento_id is None and not self._simple:
             mensaje = "Sube el documento de la deuda."
             raise DeudaInvalida(mensaje, campos={"documento_id": mensaje})
@@ -263,6 +268,7 @@ class RegistrarDeuda(_OperacionDeudas):
                 revision_pendiente=asistente and not resultado.motivos and not self._simple,
                 campos_corregidos=corregidos,
                 proveedor_id=proveedor.id if proveedor else None,
+                mora_diaria=a_tasa(nueva.mora_diaria),
             )
             uow.deudas.agregar(deuda)
             self._auditar(
@@ -274,6 +280,7 @@ class RegistrarDeuda(_OperacionDeudas):
                 campos_corregidos=list(corregidos),
                 cuotas=len(deuda.cuotas),
                 proveedor_id=str(proveedor.id) if proveedor else None,
+                mora_diaria=str(deuda.mora_diaria) if deuda.mora_diaria else None,
             )
             if asistente:
                 avisos.guardar(uow.notificaciones, self._aviso_al_gerente(deuda, self._hoy()))

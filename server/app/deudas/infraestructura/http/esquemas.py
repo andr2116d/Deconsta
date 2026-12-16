@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
 
@@ -8,6 +9,7 @@ from app.acceso.infraestructura.http.esquemas import enmascarar, exigir
 from app.core.esquemas import Entrada
 from app.deudas.aplicacion.deudas import Calendario, DeudaConDetalle, NuevaDeuda, Vencimiento
 from app.deudas.dominio.modelos import Deuda, EstadoDeuda, EstadoPago, LugarPago, MotivoEspera
+from app.deudas.dominio.mora import MoraDelDia
 from app.deudas.dominio.registro import CuotaEnviada
 from app.documentos.dominio.modelos import TipoDocumento
 from app.documentos.infraestructura.http.esquemas import DocumentoSalida
@@ -36,6 +38,8 @@ class DeudaEntrada(Entrada):
     titular_tipo_documento: str | None = Field(None, max_length=10)
     titular_numero_documento: str | None = Field(None, max_length=30)
     codigo_pago: str | None = Field(None, max_length=80)
+    # Porcentaje diario de mora, como texto («1», «0.5»); vacío: no cobra mora.
+    mora_diaria: str | None = Field(None, max_length=10)
 
     @field_validator("concepto")
     @classmethod
@@ -54,12 +58,15 @@ class DeudaEntrada(Entrada):
             titular_numero_documento=self.titular_numero_documento,
             codigo_pago=self.codigo_pago,
             proveedor_id=self.proveedor_id,
+            mora_diaria=self.mora_diaria,
         )
 
 
 class ProveedorOpcion(BaseModel):
     id: UUID
     nombre: str
+    # La mora diaria que cobra: se propone al registrarle una deuda.
+    mora_diaria: str | None = None
 
 
 class OpcionesRegistroSalida(BaseModel):
@@ -81,6 +88,8 @@ class CuotaSalida(BaseModel):
     importe: str
     # El pago vigente de la cuota; null si falta pagarla.
     pago: EstadoPago | None
+    # Lo que faltó de la mora diaria cuando se pagó sin ella; "0" si nada.
+    mora_pendiente: str = "0"
 
 
 class RegistradaPor(BaseModel):
@@ -116,10 +125,21 @@ class DeudaSalida(BaseModel):
     # Días desde que venció su primera cuota, contados en la zona del espacio; null si no está
     # vencida o ya no se paga.
     vencida_hace: int | None
+    # Porcentaje diario de mora; null si no cobra.
+    mora_diaria: str | None = None
+    # La mora de hoy de su primera cuota sin pagar y los días de atraso que cuenta.
+    mora_hoy: str = "0"
+    mora_dias: int = 0
 
     @classmethod
     def desde(cls, deuda: Deuda, registrada_por: str, hoy: date) -> "DeudaSalida":
         documento = deuda.titular_documento
+        pendientes = deuda.por_pagar
+        mora = (
+            deuda.mora_al(pendientes[0], hoy)
+            if pendientes and deuda.estado is EstadoDeuda.REGISTRADA
+            else MoraDelDia(0, Decimal("0"))
+        )
         return cls(
             id=deuda.id,
             documento_id=deuda.documento_id,
@@ -131,7 +151,11 @@ class DeudaSalida(BaseModel):
             vence_el=deuda.vence_el,
             cuotas=[
                 CuotaSalida(
-                    numero=c.numero, vence_el=c.vence_el, importe=str(c.importe), pago=c.pago
+                    numero=c.numero,
+                    vence_el=c.vence_el,
+                    importe=str(c.importe),
+                    pago=c.pago,
+                    mora_pendiente=str(c.mora_pendiente),
                 )
                 for c in deuda.cuotas
             ],
@@ -149,6 +173,9 @@ class DeudaSalida(BaseModel):
             decidida_en=deuda.decidida_en,
             motivo_decision=deuda.motivo_decision,
             vencida_hace=deuda.vencida_hace(hoy),
+            mora_diaria=str(deuda.mora_diaria) if deuda.mora_diaria else None,
+            mora_hoy=str(mora.importe),
+            mora_dias=mora.dias,
         )
 
     @classmethod
