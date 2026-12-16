@@ -77,6 +77,7 @@ class CelularAdb(Android[PantallaYape]):
         reloj: Callable[[], float] = time.monotonic,
         simulacro: bool = False,
         guia: GuiaPantalla | None = None,
+        clave_respaldo: str | None = None,
     ) -> None:
         super().__init__(
             PantallaYape,
@@ -88,6 +89,8 @@ class CelularAdb(Android[PantallaYape]):
             guia=guia,
         )
         self._clave = ""
+        # Sin clave de Yape del gerente (modo prueba, solo con la tarjeta): la de la configuración.
+        self._clave_respaldo = clave_respaldo
         # Recorre todo y se detiene justo antes de tocar «Yapear»: para probar sin enviar dinero.
         self._simulacro = simulacro
 
@@ -97,6 +100,7 @@ class CelularAdb(Android[PantallaYape]):
         avance(Paso.ABRIENDO)
         self._exigir_conectado()
         self._empezar()
+        clave = clave or self._clave_respaldo or ""
         self._clave = clave
         try:
             self._preparar(clave, PAQUETE)
