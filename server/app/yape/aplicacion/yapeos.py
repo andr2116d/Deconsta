@@ -114,6 +114,9 @@ MENSAJES_VISIBLES = {
     "TITULAR_NO_COINCIDE": DESTINO_INVALIDO,
     "CUENTA_DESTINO_INVALIDA": DESTINO_INVALIDO,
     "NUMERO_NO_ENCONTRADO": DESTINO_INVALIDO,
+    "NUMERO_NO_ESCRITO": (
+        "No se pudo escribir el número del proveedor. No se envió dinero: inténtalo otra vez."
+    ),
     "NUMERO_SIN_YAPE": DESTINO_INVALIDO,
     "SIN_ENTIDAD_DESTINO": DESTINO_INVALIDO,
     "ORIGEN_NO_COINCIDE": "No se pudo usar la cuenta de origen. No se envió dinero.",
