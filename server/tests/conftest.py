@@ -54,6 +54,8 @@ from app.documentos.infraestructura.componentes import Componentes  # noqa: E402
 from app.main import crear_app  # noqa: E402
 from app.pagos.aplicacion.pagos import AnalizarComprobante  # noqa: E402
 from app.pagos.infraestructura.persistencia import UnidadPagosSql  # noqa: E402
+from app.reglas.aplicacion.modo_prueba import en_prueba  # noqa: E402
+from app.reglas.infraestructura.modo_prueba import ModoPruebaSql  # noqa: E402
 from tests.dobles import (  # noqa: E402
     AlmacenEnMemoria,
     ColaInmediata,
@@ -166,6 +168,7 @@ def crear_cliente(base: str, redis_limpio: Redis) -> Iterator[FabricaCliente]:
             lector=componentes.lector,
             revisor=componentes.revisor,
             huellero=componentes.cifrador,
+            modo_prueba=en_prueba(ModoPruebaSql(motor)),
         )
         dobles.cola_comprobantes.analizar = AnalizarComprobante(
             lambda: UnidadPagosSql(motor, componentes.cifrador),
@@ -177,6 +180,7 @@ def crear_cliente(base: str, redis_limpio: Redis) -> Iterator[FabricaCliente]:
             lector=componentes.lector,
             revisor=dobles.revisor,
             huellero=componentes.cifrador,
+            modo_prueba=en_prueba(ModoPruebaSql(motor)),
         )
         contenedor = Contenedor.crear(
             config,
