@@ -843,6 +843,24 @@ def _comprobacion_mora(debida: MoraDelDia, pagada: Decimal, pendiente: Decimal) 
 
 
 class RegistrarPago(_OperacionPagos):
+    def __init__(
+        self,
+        unidad: FabricaUnidadPagos,
+        reloj: Reloj,
+        publicador: PublicadorAvisos,
+        limitador: LimitadorSolicitudes,
+        limite: Limite,
+        zona: ZoneInfo,
+        *,
+        modo_prueba: Callable[[UUID], bool] | None = None,
+        registro_simple: bool = False,
+    ) -> None:
+        super().__init__(
+            unidad, reloj, publicador, limitador, limite, zona, modo_prueba=modo_prueba
+        )
+        # Con el registro simple nada espera al gerente: el pago de la asistente queda confirmado.
+        self._simple = registro_simple
+
     def ejecutar(
         self,
         sesion: SesionActiva,
@@ -933,7 +951,7 @@ class RegistrarPago(_OperacionPagos):
                 lugar=leidos[0].lugar if leidos else None,
                 pagado_el=pagado_el,
                 estado=EstadoPago.CONFIRMADO
-                if gerente or por_yapeo or prueba
+                if gerente or por_yapeo or prueba or self._simple
                 else EstadoPago.POR_VERIFICAR,
                 confianza=nivel,
                 comprobaciones=lista,
@@ -963,7 +981,7 @@ class RegistrarPago(_OperacionPagos):
             )
             if por_yapeo and not gerente:
                 avisos.guardar(uow.notificaciones, self._aviso_yapeo(pago, deuda, medio))
-            elif not gerente:
+            elif not gerente and pago.estado is EstadoPago.POR_VERIFICAR:
                 avisos.guardar(uow.notificaciones, self._aviso_al_gerente(pago, deuda))
             nombre = _nombre(uow, usuario.id, {})
         avisos.enviar()
