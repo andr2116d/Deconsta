@@ -92,6 +92,12 @@ def test_la_deuda_guarda_su_mora_y_la_jornada_suma_la_de_hoy(
     gerente = sesion(cliente, equipo.gerente)
     [del_resumen] = gerente.get(PANEL).json()["resumen"]["cuotas"]
     assert del_resumen["total"] == "103.00"
+    [por_pagar] = asistente.get(f"{PAGOS}/por-pagar").json()["cuotas"]
+    assert (por_pagar["mora_diaria"], por_pagar["mora_hoy"], por_pagar["mora_dias"]) == (
+        "1.00",
+        "3.00",
+        3,
+    )
     sin_mora = vencida(asistente, 3, mora=None)
     assert (sin_mora["mora_diaria"], sin_mora["mora_hoy"]) == (None, "0")
 
