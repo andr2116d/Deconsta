@@ -167,6 +167,8 @@ class Yapeos:
         self._lanzar = lanzar
         self._candado = threading.Lock()
         self._yapeos: dict[UUID, Yapeo] = {}
+        # El pago que dejó cada yapeo, registrado al terminar.
+        self._registrados: dict[UUID, PagoConDetalle] = {}
 
     # Las billeteras, solo el gerente
 
@@ -535,22 +537,32 @@ class Yapeos:
 
     def registrar_pago(self, sesion: SesionActiva, yapeo_id: UUID) -> PagoConDetalle:
         """El pago de la cuota con la constancia del yapeo, confirmado. Si la revisión no aceptó la
-        captura, se registra igual y lo dice: el dinero salió y Deconsta vio la constancia."""
+        captura (o aún no la leyó), se registra igual y lo dice: el dinero salió y Deconsta vio la
+        constancia. Si ya se registró al terminar el yapeo, devuelve ese mismo pago."""
         yapeo = self.consultar(sesion, yapeo_id)
+        if (registrado := self._registrados.get(yapeo.id)) is not None:
+            return registrado
+        return self._registrar(sesion, yapeo)
+
+    def _registrar(self, sesion: SesionActiva, yapeo: Yapeo) -> PagoConDetalle:
         if yapeo.envio is not Envio.SI or yapeo.comprobante_id is None:
             raise YapeoSinPago()
         comprobante = self._consultar_comprobante.ejecutar(sesion, yapeo.comprobante_id)
-        listo = comprobante.comprobante.estado is EstadoComprobante.LISTO
+        leido = (
+            comprobante.comprobante.estado is EstadoComprobante.LISTO
+            and comprobante.comprobante.datos is not None
+        )
         pago = self._registrar_pago.ejecutar(
             sesion,
             yapeo.destino.deuda_id,
             yapeo.destino.cuota,
             [yapeo.comprobante_id],
-            omitir_verificacion=not listo,
+            omitir_verificacion=not leido,
             por_yapeo=True,
             medio=yapeo.destino.medio,
         )
         yapeo.pago_id = pago.pago.id
+        self._registrados[yapeo.id] = pago
         return pago
 
     def _correr(self, pagar: Pagador, sesion: SesionActiva, yapeo: Yapeo) -> None:
@@ -607,5 +619,11 @@ class Yapeos:
             )
         else:
             yapeo.comprobante_id = comprobante.id
+            # El pago se registra aquí mismo: el dinero ya salió y la cuota no debe poder pagarse
+            # otra vez aunque quien pagó cierre la pantalla.
+            try:
+                self._registrar(sesion, yapeo)
+            except Exception:
+                logger.warning("Yapeo %s: el pago no se registró solo", yapeo.id, exc_info=True)
         yapeo.paso = Paso.LISTO
         yapeo.terminado_en = self._reloj()
