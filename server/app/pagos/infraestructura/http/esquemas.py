@@ -197,6 +197,10 @@ class PagoEntrada(Entrada):
     omitir_verificacion: bool = False
 
 
+class MoraPendienteEntrada(Entrada):
+    comprobantes: list[UUID] = Field(default_factory=list, max_length=10)
+
+
 class ComprobacionSalida(BaseModel):
     codigo: str
     titulo: str
@@ -220,8 +224,10 @@ class PagoSalida(BaseModel):
     cuota: int
     importe: str
     comision: str
-    # Lo pagado por una mora aprobada, dentro del importe.
+    # Lo pagado por la mora (aprobada o diaria), dentro del importe.
     mora: str
+    # Lo que faltó de la mora diaria al día del pago: se completa con otro voucher.
+    mora_pendiente: str = "0"
     lugar_pago: LugarPago | None
     pagado_el: date
     estado: EstadoPago
@@ -246,6 +252,7 @@ class PagoSalida(BaseModel):
             importe=str(pago.importe),
             comision=str(pago.comision),
             mora=str(pago.mora),
+            mora_pendiente=str(pago.mora_pendiente),
             lugar_pago=pago.lugar,
             pagado_el=pago.pagado_el,
             estado=pago.estado,

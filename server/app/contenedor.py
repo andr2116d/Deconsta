@@ -95,6 +95,7 @@ from app.notificaciones.infraestructura.push import EnviadorWebPush
 from app.pagos.aplicacion.pagos import (
     AprobarMora,
     CompletarComprobante,
+    CompletarMora,
     ConfirmarPago,
     ConsultarComprobante,
     ConsultarMora,
@@ -321,6 +322,7 @@ class Contenedor:
     completar_comprobante: CompletarComprobante
     leer_comprobante: LeerComprobante
     registrar_pago: RegistrarPago
+    completar_mora: CompletarMora
     listar_pagos: ListarPagos
     listar_bloqueos_pagos: ListarBloqueosPagos
     levantar_bloqueo_pagos: LevantarBloqueoPagos
@@ -458,7 +460,7 @@ class Contenedor:
         celulares = celulares_de_pago(config)
         yapeos = Yapeos(
             celulares.yape,
-            BuscadorDestinosSql(pagos[0], unidad_proveedores, cifrador),
+            BuscadorDestinosSql(pagos[0], unidad_proveedores, cifrador, reloj=reloj, zona=zona),
             BilleterasSql(motor, cifrador),
             subir_comprobante,
             ConsultarComprobante(*pagos),
@@ -580,6 +582,7 @@ class Contenedor:
             completar_comprobante=CompletarComprobante(*pagos, huellero=componentes.cifrador),
             leer_comprobante=LeerComprobante(*pagos, almacen=componentes.almacen),
             registrar_pago=RegistrarPago(*pagos),
+            completar_mora=CompletarMora(*pagos),
             listar_pagos=ListarPagos(*pagos),
             listar_bloqueos_pagos=ListarBloqueosPagos(*pagos),
             levantar_bloqueo_pagos=LevantarBloqueoPagos(*pagos),
