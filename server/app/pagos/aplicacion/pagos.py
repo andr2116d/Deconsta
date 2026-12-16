@@ -362,6 +362,11 @@ class SubirComprobante(_OperacionPagos):
                 comprobante.analizado_en = self._reloj()
                 uow.comprobantes.guardar(comprobante)
         if prueba:
+            # Ya quedó listo; la lectura va por detrás, solo para mostrar lo que diga el voucher.
+            try:
+                self._cola.encolar(comprobante.id)
+            except ErrorCola:
+                logger.warning("No se encoló la lectura del voucher de prueba %s", comprobante.id)
             return comprobante
         try:
             self._cola.encolar(comprobante.id)
@@ -408,6 +413,17 @@ class SubirComprobante(_OperacionPagos):
         return comprobante
 
 
+def _sin_leer_en_prueba(comprobante: Comprobante) -> bool:
+    """El voucher de modo prueba: quedó listo al subirlo y su lectura aún no llega."""
+    analisis = comprobante.analisis
+    return (
+        comprobante.estado is EstadoComprobante.LISTO
+        and analisis is not None
+        and analisis.datos is None
+        and any(s.codigo == "MODO_PRUEBA" for s in analisis.senales)
+    )
+
+
 class AnalizarComprobante:
     """Lo ejecuta el worker. Si se repite para un comprobante ya analizado, no hace nada."""
 
@@ -441,7 +457,10 @@ class AnalizarComprobante:
         hoy = self._reloj().astimezone(self._zona).date()
         with self._unidad() as uow:
             comprobante = uow.comprobantes.por_id(comprobante_id)
-            if comprobante is None or comprobante.estado is not EstadoComprobante.ANALIZANDO:
+            if comprobante is None or not (
+                comprobante.estado is EstadoComprobante.ANALIZANDO
+                or _sin_leer_en_prueba(comprobante)
+            ):
                 return None
             deuda = uow.deudas.por_id(comprobante.deuda_id)
             cuota = deuda.cuota(comprobante.cuota) if deuda else None
@@ -508,7 +527,16 @@ class AnalizarComprobante:
         avisos = Avisos(self._publicador)
         with self._unidad() as uow:
             comprobante = uow.comprobantes.por_id(comprobante_id, bloquear=True)
-            if comprobante is None or comprobante.estado is not EstadoComprobante.ANALIZANDO:
+            if comprobante is None:
+                return None
+            if _sin_leer_en_prueba(comprobante):
+                # Modo prueba: solo se guarda lo leído, para mostrarlo. Nunca cambia su estado
+                # ni se rechaza: cualquier foto sigue sirviendo para pagar.
+                comprobante.analisis = AnalisisComprobante(analisis.datos, (senal_modo_prueba(),))
+                comprobante.analizado_en = self._reloj()
+                uow.comprobantes.guardar(comprobante)
+                return comprobante.estado
+            if comprobante.estado is not EstadoComprobante.ANALIZANDO:
                 return None
             if huella_operacion and uow.comprobantes.operacion_usada(
                 comprobante.gerente_id, huella_operacion
