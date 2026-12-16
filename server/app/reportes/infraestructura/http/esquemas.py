@@ -34,6 +34,9 @@ class ResumenMesSalida(BaseModel):
     vencido: str
     cuotas: int
     cuotas_pagadas: int
+    # Lo pagado de mora por pagar tarde y lo que falta de ella.
+    mora: str = "0.00"
+    mora_pendiente: str = "0.00"
 
     @classmethod
     def desde(cls, r: ResumenMes) -> "ResumenMesSalida":
@@ -45,6 +48,8 @@ class ResumenMesSalida(BaseModel):
             vencido=_soles(r.vencido),
             cuotas=r.cuotas,
             cuotas_pagadas=r.cuotas_pagadas,
+            mora=_soles(r.mora),
+            mora_pendiente=_soles(r.mora_pendiente),
         )
 
 
@@ -70,6 +75,9 @@ class CuotaReporteSalida(BaseModel):
     pagado_por: str | None
     # La `clave` de su fila en `entidades`; nula: «Otras».
     entidad: str | None
+    # Lo pagado de mora con la cuota y lo que falta de ella.
+    mora: str = "0.00"
+    mora_pendiente: str = "0.00"
 
     @classmethod
     def desde(cls, c: CuotaReporte, nombres: dict[UUID, str]) -> "CuotaReporteSalida":
@@ -85,6 +93,8 @@ class CuotaReporteSalida(BaseModel):
             pagado_el=c.pagado_el,
             pagado_por=nombres.get(c.pagado_por) if c.pagado_por else None,
             entidad=c.entidad.clave if c.entidad else None,
+            mora=_soles(c.mora),
+            mora_pendiente=_soles(c.mora_pendiente),
         )
 
 

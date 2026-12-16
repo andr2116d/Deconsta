@@ -79,7 +79,12 @@ def opciones_registro(
     return OpcionesRegistroSalida(
         simple=opciones.simple,
         pago_celular=contenedor.yapeos.habilitado,
-        proveedores=[ProveedorOpcion(id=p.id, nombre=p.nombre) for p in opciones.proveedores],
+        proveedores=[
+            ProveedorOpcion(
+                id=p.id, nombre=p.nombre, mora_diaria=str(p.mora_diaria) if p.mora_diaria else None
+            )
+            for p in opciones.proveedores
+        ],
     )
 
 

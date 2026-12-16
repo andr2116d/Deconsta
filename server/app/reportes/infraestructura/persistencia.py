@@ -3,6 +3,7 @@ documento, para saber quién cobra cada deuda, y el nombre del proveedor con el 
 titular y el código de pago no forman parte del reporte."""
 
 from datetime import date
+from decimal import Decimal
 from types import TracebackType
 from typing import Self
 from uuid import UUID
@@ -48,12 +49,14 @@ class RepositorioReportesSql:
                 "SELECT c.deuda_id, d.concepto, cat.nombre AS categoria, c.numero AS cuota,"
                 " (SELECT count(*) FROM cuota_deuda t WHERE t.deuda_id = d.id) AS cuotas,"
                 " c.importe, c.vence_el, p.estado AS pago, p.pagado_el, p.registrado_por,"
+                " p.mora, p.mora_pendiente,"
                 " doc.id AS documento_id, doc.analisis_cifrado, d.proveedor_id"
                 " FROM cuota_deuda c JOIN deuda d ON d.id = c.deuda_id"
                 " LEFT JOIN documento_deuda doc ON doc.id = d.documento_id"
                 " LEFT JOIN categoria cat ON cat.id = d.categoria_id"
                 # Una cuota tiene a lo más un pago vigente: los devueltos no cuentan.
-                " LEFT JOIN LATERAL (SELECT pago.estado, pago.pagado_el, pago.registrado_por"
+                " LEFT JOIN LATERAL (SELECT pago.estado, pago.pagado_el, pago.registrado_por,"
+                " pago.mora, pago.mora_pendiente"
                 " FROM pago WHERE pago.deuda_id = c.deuda_id AND pago.cuota = c.numero"
                 f" AND {PAGO_VIGENTE} ORDER BY pago.registrado_en DESC LIMIT 1) p ON true"
                 " WHERE d.gerente_id = :gerente_id AND d.estado = 'registrada'"
@@ -76,6 +79,8 @@ class RepositorioReportesSql:
                 pagado_el=f.pagado_el,
                 pagado_por=f.registrado_por,
                 entidad=entidades.get(f.deuda_id),
+                mora=f.mora or Decimal("0"),
+                mora_pendiente=f.mora_pendiente or Decimal("0"),
             )
             for f in filas
         ]

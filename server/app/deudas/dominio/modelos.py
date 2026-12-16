@@ -23,6 +23,7 @@ from enum import StrEnum
 from uuid import UUID
 
 from app.deudas.dominio.errores import TransicionInvalida
+from app.deudas.dominio.mora import MoraDelDia, mora_al
 from app.documentos.dominio.modelos import TipoDocumento
 from app.reglas.dominio.titulares import Documento
 
@@ -65,6 +66,8 @@ class Cuota:
     importe: Decimal
     # Sin pago vigente, la cuota falta pagarse.
     pago: EstadoPago | None = None
+    # Lo que faltó de la mora diaria cuando se pagó la cuota sin ella.
+    mora_pendiente: Decimal = Decimal("0")
 
 
 @dataclass
@@ -93,6 +96,9 @@ class Deuda:
     motivo_decision: str | None = None
     # El proveedor registrado a quien se le debe, si se eligió o se reconoció por el RUC.
     proveedor_id: UUID | None = None
+    # El porcentaje del importe que la empresa cobra por cada día de atraso (app.deudas.dominio.
+    # mora); None: no cobra mora o no se sabe.
+    mora_diaria: Decimal | None = None
 
     @property
     def importe(self) -> Decimal:
@@ -106,6 +112,10 @@ class Deuda:
     def por_pagar(self) -> tuple[Cuota, ...]:
         """Las cuotas sin un pago vigente, en orden."""
         return tuple(c for c in self.cuotas if c.pago is None)
+
+    def mora_al(self, cuota: Cuota, dia: date) -> MoraDelDia:
+        """La mora diaria de la cuota al día dado; sin mora pactada, cero."""
+        return mora_al(cuota.importe, self.mora_diaria, cuota.vence_el, dia)
 
     def cuota(self, numero: int) -> Cuota | None:
         return next((c for c in self.cuotas if c.numero == numero), None)

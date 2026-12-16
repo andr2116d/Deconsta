@@ -6,7 +6,13 @@ from pydantic import BaseModel
 from app.acceso.dominio.modelos import Rol
 from app.deudas.dominio.modelos import LugarPago
 from app.panel.aplicacion.panel import Panel
-from app.panel.dominio.modelos import CifrasMes, CuotaProxima, Pendiente, TipoPendiente
+from app.panel.dominio.modelos import (
+    CifrasMes,
+    CuotaProxima,
+    MoraPendiente,
+    Pendiente,
+    TipoPendiente,
+)
 
 
 class PendienteSalida(BaseModel):
@@ -57,6 +63,14 @@ class CuotaPanelSalida(BaseModel):
     registrada_en: datetime | None
     # Quién la cobra: el proveedor registrado o el emisor del documento; nulo si no se sabe.
     entidad: str | None
+    # Porcentaje diario de mora; nulo si no cobra.
+    mora_diaria: str | None = None
+    # La mora de hoy y los días de atraso que cuenta; `total` = `importe` + `mora`.
+    mora: str = "0"
+    mora_dias: int = 0
+    total: str = "0"
+    # La cobra un proveedor registrado: la asistente la paga con un botón.
+    de_proveedor: bool = False
 
     @classmethod
     def desde(cls, c: CuotaProxima, nombres: dict[UUID, str]) -> "CuotaPanelSalida":
@@ -80,6 +94,35 @@ class CuotaPanelSalida(BaseModel):
             devuelta=c.devuelta,
             registrada_en=c.registrada_en,
             entidad=c.entidad,
+            mora_diaria=str(c.mora_diaria) if c.mora_diaria else None,
+            mora=str(c.mora),
+            mora_dias=c.mora_dias,
+            total=str(c.total),
+            de_proveedor=c.de_proveedor,
+        )
+
+
+class MoraPendienteSalida(BaseModel):
+    pago_id: UUID
+    deuda_id: UUID
+    concepto: str
+    categoria_id: UUID | None
+    cuota: int
+    cuotas: int
+    pendiente: str
+    pagado_el: date
+
+    @classmethod
+    def desde(cls, m: MoraPendiente) -> "MoraPendienteSalida":
+        return cls(
+            pago_id=m.pago_id,
+            deuda_id=m.deuda_id,
+            concepto=m.concepto,
+            categoria_id=m.categoria_id,
+            cuota=m.cuota,
+            cuotas=m.cuotas,
+            pendiente=str(m.pendiente),
+            pagado_el=m.pagado_el,
         )
 
 
@@ -115,6 +158,8 @@ class ResumenSalida(BaseModel):
     # Lo que falta pagar del mes en curso y lo atrasado, de la que vence antes a la que después.
     cuotas: list[CuotaPanelSalida]
     mes: CifrasMesSalida
+    # Cuotas pagadas a las que les falta mora diaria.
+    moras_pendientes: list[MoraPendienteSalida] = []
 
 
 class JornadaSalida(BaseModel):
@@ -126,6 +171,7 @@ class JornadaSalida(BaseModel):
     cuotas: list[CuotaPanelSalida]
     # Sobre este importe, lo que registre espera la autorización; nulo: sin límite.
     limite: str | None
+    moras_pendientes: list[MoraPendienteSalida] = []
 
 
 class PanelSalida(BaseModel):
@@ -149,6 +195,7 @@ class PanelSalida(BaseModel):
                 pendientes=[PendienteSalida.desde_pendiente(p, nombres) for p in g.pendientes],
                 cuotas=[CuotaPanelSalida.desde(c, nombres) for c in g.cuotas],
                 mes=CifrasMesSalida.desde(g.mes),
+                moras_pendientes=[MoraPendienteSalida.desde(m) for m in g.moras_pendientes],
             )
             if g
             else None,
@@ -159,6 +206,7 @@ class PanelSalida(BaseModel):
                 gerente=nombres.get(gerente_id, ""),
                 cuotas=[CuotaPanelSalida.desde(c, nombres) for c in a.cuotas],
                 limite=str(a.limite) if a.limite is not None else None,
+                moras_pendientes=[MoraPendienteSalida.desde(m) for m in a.moras_pendientes],
             )
             if a
             else None,

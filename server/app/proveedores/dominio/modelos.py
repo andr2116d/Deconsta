@@ -11,11 +11,13 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from decimal import Decimal
 from enum import StrEnum
 from uuid import UUID
 
 from email_validator import EmailNotValidError, validate_email
 
+from app.deudas.dominio.mora import a_tasa, error_tasa
 from app.proveedores.dominio.errores import DatosProveedorInvalidos, DatosTarjetaInvalidos
 
 MAXIMO_PROVEEDORES_ACTIVOS = 200
@@ -157,6 +159,9 @@ class DatosProveedor:
     direccion: str | None = None
     billetera: PagoBilletera | None = None
     cuenta: CuentaBancaria | None = None
+    # El porcentaje diario de mora que cobra (app.deudas.dominio.mora): se propone al registrarle
+    # una deuda.
+    mora_diaria: Decimal | None = None
 
     @classmethod
     def validar(cls, datos: dict[str, object]) -> "DatosProveedor":
@@ -199,6 +204,10 @@ class DatosProveedor:
         if isinstance(crudo, dict) and (crudo.get("numero") or crudo.get("banco")):
             cuenta = validar_cuenta(crudo, errores, "cuenta.")
 
+        mora = str(datos.get("mora_diaria") or "")
+        if mensaje := error_tasa(mora):
+            errores["mora_diaria"] = mensaje
+
         nombre_comercial = texto("nombre_comercial", LARGO_RAZON_SOCIAL)
         contacto = texto("contacto", LARGO_NOMBRE)
         direccion = texto("direccion", LARGO_DIRECCION)
@@ -215,6 +224,7 @@ class DatosProveedor:
             direccion=direccion,
             billetera=billetera,
             cuenta=cuenta,
+            mora_diaria=a_tasa(mora),
         )
 
 
@@ -239,6 +249,7 @@ class ProveedorDetectado:
     id: UUID
     nombre: str
     ruc: str
+    mora_diaria: Decimal | None = None
 
 
 def huella_ruc(ruc: str) -> str:
