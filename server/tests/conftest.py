@@ -31,6 +31,9 @@ os.environ["CORREO_SMTP_HOST"] = ""
 # pruebas ponen dobles donde los necesitan.
 os.environ["YAPE_HABILITADO"] = "false"
 os.environ["SERVICIO_PAGOS_URL"] = ""
+# El registro completo (con lugares de pago, titular y autorización) es el que prueban casi todas
+# las pruebas: el registro simple se prueba en test_registro_simple, encendiéndolo.
+os.environ["REGISTRO_SIMPLE"] = "false"
 REDIS_PRUEBAS = os.environ.get("TEST_REDIS_URL", "redis://localhost:6379/15")
 os.environ["REDIS_URL"] = REDIS_PRUEBAS
 

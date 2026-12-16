@@ -72,12 +72,13 @@ class Deuda:
     id: UUID
     gerente_id: UUID
     registrada_por: UUID
-    documento_id: UUID
+    # Sin documento si se registró sin foto (registro simple).
+    documento_id: UUID | None
     concepto: str
     categoria_id: UUID | None
     tipo_documento: TipoDocumento
     cuotas: tuple[Cuota, ...]
-    # Dónde se puede pagar: uno o varios, sin repetir y en el orden de LugarPago.
+    # Dónde se puede pagar: sin repetir y en el orden de LugarPago. Vacío en el registro simple.
     lugares_pago: tuple[LugarPago, ...]
     titular_nombre: str | None
     titular_documento: Documento | None
@@ -90,6 +91,8 @@ class Deuda:
     decidida_por: UUID | None = None
     decidida_en: datetime | None = None
     motivo_decision: str | None = None
+    # El proveedor registrado a quien se le debe, si se eligió o se reconoció por el RUC.
+    proveedor_id: UUID | None = None
 
     @property
     def importe(self) -> Decimal:

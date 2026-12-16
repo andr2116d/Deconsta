@@ -29,14 +29,14 @@ COLUMNAS_CUOTA = """
     c.deuda_id, d.concepto, d.categoria_id, c.numero AS cuota,
     (SELECT count(*) FROM cuota_deuda t WHERE t.deuda_id = d.id) AS cuotas,
     c.importe, c.vence_el, d.lugares_pago, d.creado_en AS registrada_en,
-    d.documento_id, doc.analisis_cifrado,
+    d.documento_id, doc.analisis_cifrado, d.proveedor_id,
     pp.id AS pedido_id, pp.asistente_id AS pedido_a, pp.nota,
     (SELECT pago.motivo_decision FROM pago WHERE pago.deuda_id = c.deuda_id
         AND pago.cuota = c.numero AND pago.estado = 'devuelto'
         ORDER BY pago.decidido_en DESC NULLS LAST LIMIT 1) AS devuelta
 """
 PEDIDO = """
-    JOIN documento_deuda doc ON doc.id = d.documento_id
+    LEFT JOIN documento_deuda doc ON doc.id = d.documento_id
     LEFT JOIN pedido_pago pp ON pp.deuda_id = c.deuda_id AND pp.cuota = c.numero
         AND pp.retirado_en IS NULL
 """

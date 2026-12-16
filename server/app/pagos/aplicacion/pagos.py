@@ -118,7 +118,7 @@ ESTADOS_COMPROBANTE = {
 def esperada_de(
     uow: UnidadPagos, deuda: Deuda, cuota: Cuota, hoy: date, zona: ZoneInfo
 ) -> CuotaEsperada:
-    documento = uow.documentos.por_id(deuda.documento_id)
+    documento = uow.documentos.por_id(deuda.documento_id) if deuda.documento_id else None
     leidos = documento.analisis.datos if documento and documento.analisis else None
     mora = uow.moras.de_la_cuota(deuda.id, cuota.numero)
     return CuotaEsperada(

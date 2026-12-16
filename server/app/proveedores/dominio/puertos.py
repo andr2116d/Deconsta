@@ -126,3 +126,11 @@ class BuscadorProveedores(Protocol):
     def detectar(self, gerente_id: UUID, ruc: str | None) -> ProveedorDetectado | None:
         """El proveedor activo del espacio con ese RUC, si lo hay."""
         ...
+
+    def por_id(self, gerente_id: UUID, proveedor_id: UUID) -> ProveedorDetectado | None:
+        """El proveedor activo del espacio con ese id, si lo hay."""
+        ...
+
+    def activos(self, gerente_id: UUID) -> list[ProveedorDetectado]:
+        """Los proveedores activos del espacio, para elegir a quién se le debe."""
+        ...

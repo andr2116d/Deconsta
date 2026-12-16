@@ -59,6 +59,7 @@ from app.deudas.aplicacion.deudas import (
     AutorizarDeuda,
     ConsultarCalendario,
     ConsultarDeuda,
+    ConsultarOpcionesRegistro,
     DarVistoBueno,
     ListarDeudas,
     RechazarDeuda,
@@ -301,6 +302,7 @@ class Contenedor:
     registrar_deuda: RegistrarDeuda
     listar_deudas: ListarDeudas
     consultar_deuda: ConsultarDeuda
+    opciones_registro: ConsultarOpcionesRegistro
     consultar_calendario: ConsultarCalendario
     autorizar_deuda: AutorizarDeuda
     rechazar_deuda: RechazarDeuda
@@ -551,10 +553,15 @@ class Contenedor:
             listar_bloqueos=ListarBloqueos(*documentos),
             levantar_bloqueo=LevantarBloqueo(*documentos),
             registrar_deuda=RegistrarDeuda(
-                *deudas, proveedores=BuscadorProveedoresSql(motor, cifrador)
+                *deudas,
+                proveedores=BuscadorProveedoresSql(motor, cifrador),
+                registro_simple=config.registro_simple,
             ),
             listar_deudas=ListarDeudas(*deudas),
             consultar_deuda=ConsultarDeuda(*deudas),
+            opciones_registro=ConsultarOpcionesRegistro(
+                BuscadorProveedoresSql(motor, cifrador), config.registro_simple
+            ),
             consultar_calendario=ConsultarCalendario(*deudas),
             autorizar_deuda=AutorizarDeuda(*deudas),
             rechazar_deuda=RechazarDeuda(*deudas),
