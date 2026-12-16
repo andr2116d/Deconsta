@@ -52,7 +52,7 @@ def test_por_pagar_y_el_panel_muestran_el_mes_en_curso_y_lo_atrasado(gerente: Te
     assert [p["concepto"] for p in resumen["cuotas"]] == ["Agua atrasada", "Luz del mes"]
 
 
-def test_el_calendario_y_el_historial_no_muestran_lo_ya_pagado(
+def test_el_calendario_no_muestra_lo_ya_pagado_y_el_historial_si(
     asistente: TestClient, gerente: TestClient
 ) -> None:
     deuda = pagada(asistente, gerente, 21)
@@ -66,4 +66,5 @@ def test_el_calendario_y_el_historial_no_muestran_lo_ya_pagado(
     historial = gerente.get(HISTORIAL).json()["deudas"]
 
     assert [v["concepto"] for v in calendario["vencimientos"]] == ["Agua de la casa"]
-    assert [d["concepto"] for d in historial] == ["Agua de la casa"]
+    # El historial también muestra lo ya pagado, para abrir su comprobante.
+    assert sorted(d["concepto"] for d in historial) == ["Agua de la casa", "Luz de la casa"]
