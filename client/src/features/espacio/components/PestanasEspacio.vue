@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 
 import type { Rol } from '@/features/acceso/types'
+import { useOpcionesRegistroStore } from '@/features/deudas/stores/opcionesRegistro'
 import BaseIcono from '@/shared/components/BaseIcono.vue'
 
 import { seccionesDe, textoPorRol } from '../secciones'
@@ -10,18 +11,22 @@ import { seccionesDe, textoPorRol } from '../secciones'
 const props = defineProps<{ rol: Rol }>()
 
 const route = useRoute()
+const registro = useOpcionesRegistroStore()
 const lista = ref<HTMLUListElement>()
 // En pantallas angostas las pestañas se desplazan de lado: un degradado en el borde indica que
 // hay más pestañas en esa dirección.
 const hayAntes = ref(false)
 const hayDespues = ref(false)
 
+// Con el registro simple nada espera autorización: «Por autorizar» no se muestra.
 const pestanas = computed(() =>
-  seccionesDe(props.rol, 'pestana').map((s) => ({
-    nombre: s.nombre,
-    icono: s.icono,
-    etiqueta: textoPorRol(s.etiqueta, props.rol),
-  })),
+  seccionesDe(props.rol, 'pestana')
+    .filter((s) => s.nombre !== 'por-autorizar' || !registro.simple)
+    .map((s) => ({
+      nombre: s.nombre,
+      icono: s.icono,
+      etiqueta: textoPorRol(s.etiqueta, props.rol),
+    })),
 )
 
 // Una pantalla interna (Registrar asistente) mantiene marcada la pestaña de la que depende.
@@ -56,6 +61,7 @@ function mostrarActiva() {
 let observador: ResizeObserver | undefined
 
 onMounted(() => {
+  if (props.rol === 'gerente') void registro.cargar()
   medir()
   mostrarActiva()
   if (typeof ResizeObserver !== 'undefined' && lista.value) {
