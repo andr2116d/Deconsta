@@ -72,3 +72,15 @@ class UnidadReglas(Protocol):
 
 
 FabricaUnidadReglas = Callable[[], UnidadReglas]
+
+
+class ModoPrueba(Protocol):
+    """El modo prueba de cada espacio (app.reglas.aplicacion.modo_prueba)."""
+
+    def desde(self, gerente_id: UUID) -> datetime | None:
+        """Desde cuándo está activo; None si no lo está."""
+        ...
+
+    def cambiar(self, gerente_id: UUID, activo: bool, por: UUID, ahora: datetime) -> None:
+        """Lo activa o lo apaga y lo deja en la auditoría. Sin cambio, no hace nada."""
+        ...

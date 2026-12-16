@@ -47,6 +47,18 @@ DATOS_A_MANO = "DATOS_A_MANO"
 ILEGIBLES = frozenset({"COMPROBANTE_ILEGIBLE", "SIN_IMPORTE", "SIN_FECHA"})
 # Con riesgo alto, pero no es un intento de pasar un comprobante que no corresponde.
 NO_CUENTAN = frozenset({"POSIBLE_MORA"})
+# En modo prueba un voucher inventado se acepta, pero se siguen revisando el monto y la fecha.
+CONSERVAR_EN_PRUEBA = ILEGIBLES | frozenset(
+    {
+        "MONTO_MENOR",
+        "MONTO_MAYOR",
+        "POSIBLE_MORA",
+        "FECHA_FUTURA",
+        "FECHA_ANTERIOR_A_LA_DEUDA",
+        "OTRA_MONEDA",
+        "COMPROBANTE_REPETIDO",
+    }
+)
 # Palabras que no distinguen a una empresa: «Hidrandina S.A.» y «HIDRANDINA» son la misma.
 PALABRAS_SOCIETARIAS = frozenset(
     {"sa", "saa", "sac", "srl", "eirl", "sociedad", "anonima", "abierta", "cerrada", "empresa",

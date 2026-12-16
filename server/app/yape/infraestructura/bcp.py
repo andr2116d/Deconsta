@@ -512,7 +512,8 @@ class CelularBcp(Android[PantallaBcp]):
         avance: Callable[[Paso], None],
     ) -> Constancia:
         """Transfiere el importe a la cuenta del BCP del proveedor, si está a nombre de alguno de
-        `titulares`, desde la cuenta `origen` del gerente. `clave` es su clave de internet; `pin`
+        `titulares` (sin titulares, en modo prueba, no se comprueba), desde la cuenta `origen` del
+        gerente. `clave` es su clave de internet; `pin`
         desbloquea el celular. Si algo falla antes de enviar, el BCP se cierra."""
         try:
             return self._transferir(cuenta, importe, titulares, origen, clave, pin, avance)
@@ -914,13 +915,14 @@ class CelularBcp(Android[PantallaBcp]):
             "CUENTA_DESTINO_INVALIDA",
             f"El BCP no aceptó la cuenta que termina en {cuenta[-4:]}: no se envió nada.",
         )
-        titular = pantalla.titular
-        if not titular:
+        titular = pantalla.titular or ""
+        # Sin titulares (modo prueba) se transfiere sin comprobar a nombre de quién está.
+        if titulares and not titular:
             raise self._fallar_sin_envio(
                 "TITULAR_NO_VISIBLE",
                 "El BCP no mostró a nombre de quién está la cuenta: no se envió nada.",
             )
-        if not titular_coincide(titular, titulares):
+        if titulares and not titular_coincide(titular, titulares):
             raise self._fallar_sin_envio(
                 "TITULAR_NO_COINCIDE",
                 f"La cuenta que termina en {cuenta[-4:]} está a nombre de «{titular}», no del "

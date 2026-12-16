@@ -112,7 +112,11 @@ class Yapeos:
         verificador: VerificadorBilleteras | None = None,
         nombres: NombresGerente | None = None,
         lanzar: Lanzador = en_hilo,
+        modo_prueba: Callable[[UUID], bool] | None = None,
     ) -> None:
+        # En modo prueba (app.reglas.aplicacion.modo_prueba) no se comprueba que los medios del
+        # gerente sean suyos ni a nombre de quién está la cuenta del proveedor.
+        self._modo_prueba = modo_prueba or (lambda _gerente_id: False)
         # Con el celular de pagos, cada billetera nueva se verifica en Sip antes de guardarse.
         self._verificador = verificador
         self._nombres = nombres
@@ -179,7 +183,7 @@ class Yapeos:
         """Que el celular tenga esa billetera y esté a nombre del gerente (nombres y apellidos de
         Mis datos), según Sip. Sin el celular de pagos (Pagar con Yape apagado) no se verifica:
         tampoco se puede pagar con ella. El celular hace una cosa a la vez."""
-        if self._verificador is None or self._nombres is None:
+        if self._verificador is None or self._nombres is None or self._modo_prueba(gerente_id):
             return
         nombre = self._nombres.nombre_completo(gerente_id)
         if not nombre:
@@ -232,7 +236,7 @@ class Yapeos:
         nombres y apellidos de Mis datos). Sin el celular de pagos no se verifica. Lo que ve
         el gerente nunca nombra al banco ni al celular: solo «el servicio»."""
         celular_bcp = self._celular_bcp
-        if celular_bcp is None:
+        if celular_bcp is None or self._modo_prueba(gerente_id):
             return None
         cuenta = self._cuentas.cuenta(gerente_id) if self._cuentas else None
         clave = (
@@ -278,7 +282,7 @@ class Yapeos:
         y que el titular de esa banca sea el gerente. Solo el BCP; sin el celular de pagos, False
         (queda sin verificar). Como con la tarjeta, nunca se nombra al banco ni al celular."""
         celular_bcp = self._celular_bcp
-        if celular_bcp is None or not es_bcp(cuenta.banco):
+        if celular_bcp is None or not es_bcp(cuenta.banco) or self._modo_prueba(gerente_id):
             return False
         guardada = self._cuentas.cuenta(gerente_id) if self._cuentas else None
         clave = (
@@ -462,8 +466,10 @@ class Yapeos:
         origen, clave = elegido
         if origen == destino.numero:
             raise CuentaPropia()
+        # En modo prueba se transfiere sin comprobar a nombre de quién está la cuenta.
+        titulares = () if self._modo_prueba(gerente_id) else destino.titulares
         return lambda avance: celular_bcp.transferir(
-            destino.numero, destino.importe, destino.titulares, origen, clave, pin, avance
+            destino.numero, destino.importe, titulares, origen, clave, pin, avance
         )
 
     def consultar(self, sesion: SesionActiva, yapeo_id: UUID) -> Yapeo:

@@ -16,6 +16,7 @@ por verificar y se avisa al gerente con la confianza calculada; el del gerente q
 """
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal
@@ -39,6 +40,7 @@ from app.documentos.dominio.archivos import limpiar_nombre, validar_archivo
 from app.documentos.dominio.bloqueos import Bloqueo, contar_desde
 from app.documentos.dominio.errores import AsistenteNoEncontrada
 from app.documentos.dominio.modelos import Lectura, Riesgo, Senal, TipoArchivo
+from app.documentos.dominio.prueba import relajar
 from app.documentos.dominio.puertos import (
     Almacen,
     ErrorAlmacen,
@@ -87,6 +89,7 @@ from app.pagos.dominio.puertos import (
     UnidadPagos,
 )
 from app.pagos.dominio.reglas import (
+    CONSERVAR_EN_PRUEBA,
     MAXIMO_COMPROBANTES,
     MAXIMO_RECHAZADOS,
     CuotaEsperada,
@@ -398,6 +401,7 @@ class AnalizarComprobante:
         lector: LectorTexto,
         revisor: RevisorComprobantes,
         huellero: Huellero,
+        modo_prueba: Callable[[UUID], bool] | None = None,
     ) -> None:
         self._unidad = unidad
         self._reloj = reloj
@@ -408,6 +412,8 @@ class AnalizarComprobante:
         self._lector = lector
         self._revisor = revisor
         self._huellero = huellero
+        # En modo prueba se aceptan vouchers inventados: se revisan el monto y la fecha.
+        self._modo_prueba = modo_prueba or (lambda _gerente_id: False)
 
     def ejecutar(self, comprobante_id: UUID) -> EstadoComprobante | None:
         hoy = self._reloj().astimezone(self._zona).date()
@@ -453,6 +459,8 @@ class AnalizarComprobante:
         senales = [*reglas(datos, lectura, esperada, hoy), *senales]
         if veredicto := senal_veredicto(revision.veredicto, revision.motivos):
             senales.append(veredicto)
+        if self._modo_prueba(comprobante.gerente_id):
+            senales = relajar(senales, CONSERVAR_EN_PRUEBA)
         # La operación de una prueba no se reserva: el mismo voucher puede pagar la cuota.
         operacion = None if mora else self._operacion(datos)
         return self._concluir(comprobante_id, AnalisisComprobante(datos, tuple(senales)), operacion)
@@ -497,7 +505,8 @@ class AnalizarComprobante:
                 and cuenta_para_bloqueo(analisis.senales)
             )
             cuenta = uow.cuentas.rol_y_gerente(comprobante.subido_por)
-            if no_corresponde and cuenta and cuenta[0] is Rol.ASISTENTE:
+            prueba = self._modo_prueba(comprobante.gerente_id)
+            if no_corresponde and cuenta and cuenta[0] is Rol.ASISTENTE and not prueba:
                 uow.cuentas.bloquear_cuenta(comprobante.subido_por)
                 anotar_rechazo(
                     uow,

@@ -140,6 +140,11 @@ from app.proveedores.infraestructura.persistencia import (
     BuscadorProveedoresSql,
     UnidadProveedoresSql,
 )
+from app.reglas.aplicacion.modo_prueba import (
+    CambiarModoPrueba,
+    ConsultarModoPrueba,
+    en_prueba,
+)
 from app.reglas.aplicacion.reglas import (
     AgregarTitular,
     CambiarLimite,
@@ -148,6 +153,7 @@ from app.reglas.aplicacion.reglas import (
     EvaluarDocumento,
     QuitarTitular,
 )
+from app.reglas.infraestructura.modo_prueba import ModoPruebaSql
 from app.reglas.infraestructura.persistencia import UnidadReglasSql
 from app.reportes.aplicacion.correo import EnviarReporteMes
 from app.reportes.aplicacion.reportes import ConsultarReporteMes, ConsultarSerieMensual
@@ -277,6 +283,8 @@ class Contenedor:
     reactivar_categoria: ReactivarCategoria
     consultar_reglas: ConsultarReglas
     cambiar_limite: CambiarLimite
+    consultar_modo_prueba: ConsultarModoPrueba
+    cambiar_modo_prueba: CambiarModoPrueba
     agregar_titular: AgregarTitular
     editar_titular: EditarTitular
     quitar_titular: QuitarTitular
@@ -457,6 +465,7 @@ class Contenedor:
             huellero=componentes.cifrador,
             cola=cola_comprobantes,
         )
+        modo_prueba = ModoPruebaSql(motor)
         celulares = celulares_de_pago(config)
         yapeos = Yapeos(
             celulares.yape,
@@ -471,6 +480,7 @@ class Contenedor:
             cuentas=CuentasBancoSql(motor, cifrador),
             verificador=celulares.sip,
             nombres=NombresSql(unidad),
+            modo_prueba=en_prueba(modo_prueba),
         )
 
         return cls(
@@ -515,6 +525,8 @@ class Contenedor:
             reactivar_categoria=ReactivarCategoria(*categorias),
             consultar_reglas=ConsultarReglas(*reglas),
             cambiar_limite=CambiarLimite(*reglas),
+            consultar_modo_prueba=ConsultarModoPrueba(modo_prueba),
+            cambiar_modo_prueba=CambiarModoPrueba(modo_prueba, reloj),
             agregar_titular=AgregarTitular(*reglas),
             editar_titular=EditarTitular(*reglas),
             quitar_titular=QuitarTitular(*reglas),

@@ -144,11 +144,19 @@ class CuotaPorPagarSalida(BaseModel):
     mora: MoraResumen | None
     # El pedido pendiente del gerente para pagarla.
     pedido: PedidoResumen | None
+    # Porcentaje diario de mora (null si no cobra), la mora de hoy y sus días de atraso.
+    mora_diaria: str | None = None
+    mora_hoy: str = "0"
+    mora_dias: int = 0
 
     @classmethod
-    def desde(cls, item: CuotaPorPagar) -> "CuotaPorPagarSalida":
+    def desde(cls, item: CuotaPorPagar, hoy: date) -> "CuotaPorPagarSalida":
         deuda, cuota = item.deuda, item.cuota
+        mora_hoy = deuda.mora_al(cuota, hoy)
         return cls(
+            mora_diaria=str(deuda.mora_diaria) if deuda.mora_diaria else None,
+            mora_hoy=str(mora_hoy.importe),
+            mora_dias=mora_hoy.dias,
             deuda_id=deuda.id,
             concepto=deuda.concepto,
             categoria_id=deuda.categoria_id,
@@ -184,7 +192,7 @@ class PorPagarSalida(BaseModel):
     def desde(cls, por_pagar: PorPagar) -> "PorPagarSalida":
         return cls(
             hoy=por_pagar.hoy,
-            cuotas=[CuotaPorPagarSalida.desde(c) for c in por_pagar.cuotas],
+            cuotas=[CuotaPorPagarSalida.desde(c, por_pagar.hoy) for c in por_pagar.cuotas],
             registro_bloqueado=por_pagar.registro_bloqueado,
         )
 
