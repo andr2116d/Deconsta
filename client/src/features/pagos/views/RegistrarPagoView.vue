@@ -92,42 +92,31 @@ const porPartes = computed(
     faltaCentimos.value > 0 &&
     listos.value.some((v) => v.comprobante?.senales.some((s) => s.codigo === 'PAGO_PARCIAL')),
 )
-// En modo prueba cualquier foto sirve: basta con que haya terminado de subirse y revisarse.
+// En modo prueba del voucher solo se revisa el monto: los vouchers se suman sin importar dónde ni
+// cuándo se pagaron, y el mismo puede subirse más de una vez.
 const modoPrueba = useModoPruebaStore()
 onMounted(() => void modoPrueba.cargar(true).catch(() => undefined))
-// También si el voucher llegó marcado por el servidor: así no depende de lo que se cargó antes.
-const enPrueba = computed(
-  () =>
-    modoPrueba.activo ||
-    vouchers.some((v) => v.comprobante?.senales.some((s) => s.codigo === 'MODO_PRUEBA')),
-)
-const subidos = computed(() =>
-  vouchers.filter((v) => v.etapa === 'terminado' && v.comprobante?.estado !== 'analizando'),
-)
-// Con mora diaria, lo que se debe hoy; con una foto que no se revisa, el pago cubre todo eso.
+// Con mora diaria, lo que se debe hoy: la cuota con su mora del día.
 const moraHoyCentimos = computed(() => (moraDiaria.value ? aCentimos(cuota.value?.mora_hoy) : 0))
 const totalHoyCentimos = computed(() => cuotaCentimos.value + moraHoyCentimos.value)
-const cubreTodo = computed(() => enPrueba.value && subidos.value.length > 0)
-const cubiertoCentimos = computed(() =>
-  cubreTodo.value ? totalHoyCentimos.value : sumaCentimos.value,
-)
+const cubiertoCentimos = computed(() => sumaCentimos.value)
 // Lo que falta se cuenta contra lo que se debe hoy: la cuota con su mora del día.
 const faltaMostrada = computed(() =>
-  cubreTodo.value
-    ? 0
-    : moraHoyCentimos.value
-      ? Math.max(0, totalHoyCentimos.value - cubiertoCentimos.value)
-      : faltaCentimos.value,
+  moraHoyCentimos.value ? totalHoyCentimos.value - cubiertoCentimos.value : faltaCentimos.value,
+)
+// Cubre la cuota, pero no toda la mora de hoy: se registra y lo demás queda pendiente.
+const moraQuedaPendiente = computed(
+  () => listos.value.length > 0 && faltaCentimos.value === 0 && faltaMostrada.value > 0,
 )
 const objetivoMostrado = computed(() => totalHoyCentimos.value || cuotaCentimos.value)
-const puedeRegistrar = computed(() =>
-  enPrueba.value
-    ? subidos.value.length > 0 && !trabajando.value
-    : listos.value.length > 0 &&
-      !trabajando.value &&
-      faltaCentimos.value === 0 &&
-      !bloqueado.value &&
-      !moraEspera.value,
+const puedeRegistrar = computed(
+  () =>
+    listos.value.length > 0 &&
+    !trabajando.value &&
+    faltaCentimos.value === 0 &&
+    faltaMostrada.value >= 0 &&
+    !bloqueado.value &&
+    !moraEspera.value,
 )
 const sinSubir = computed(() => bloqueado.value || moraEspera.value || declarando.value !== null)
 const lleno = computed(() => vouchers.length >= MAXIMO_VOUCHERS)
@@ -219,9 +208,7 @@ async function registrar(omitir = false) {
     pago.value = await registrarPago({
       deuda_id: cuota.value.deuda_id,
       cuota: cuota.value.cuota,
-      comprobantes: (omitir ? omitibles.value : enPrueba.value ? subidos.value : listos.value).map(
-        (v) => v.comprobante!.id,
-      ),
+      comprobantes: (omitir ? omitibles.value : listos.value).map((v) => v.comprobante!.id),
       ...(omitir ? { omitir_verificacion: true } : {}),
     })
     confirmandoOmision.value = false
@@ -498,17 +485,13 @@ onMounted(cargar)
             </div>
             <div class="flex justify-between">
               <dt class="text-secundario">
-                {{
-                  (cubreTodo ? subidos : listos).length === 1
-                    ? '1 voucher listo'
-                    : `${(cubreTodo ? subidos : listos).length} vouchers listos`
-                }}
+                {{ listos.length === 1 ? '1 voucher listo' : `${listos.length} vouchers listos` }}
               </dt>
               <dd class="font-bold">{{ soles(cubiertoCentimos) }}</dd>
             </div>
             <div
               class="flex justify-between border-t border-dashed border-borde pt-2"
-              :class="faltaMostrada === 0 && (cubreTodo || listos.length) ? 'text-exito' : ''"
+              :class="faltaMostrada === 0 && listos.length ? 'text-exito' : ''"
             >
               <dt>{{ faltaMostrada < 0 ? 'Sobra' : 'Falta' }}</dt>
               <dd class="font-extrabold" aria-live="polite">
@@ -535,16 +518,28 @@ onMounted(cargar)
             />
           </div>
 
-          <p
-            v-if="porPartes && !cubreTodo"
-            class="mt-3 rounded-lg bg-rosa p-3 text-[12px] text-ciruela"
-          >
-            <strong class="block">¿El agente te lo cobró por partes?</strong>
-            Sube los otros vouchers del mismo día: juntos deben sumar la cuota. Falta
-            {{ soles(faltaCentimos) }}.
+          <p v-if="porPartes" class="mt-3 rounded-lg bg-rosa p-3 text-[12px] text-ciruela">
+            <template v-if="modoPrueba.activo">
+              <strong class="block">¿Se pagó por partes?</strong>
+              Sube los otros vouchers: juntos deben sumar la cuota. Falta
+              {{ soles(faltaCentimos) }}.
+            </template>
+            <template v-else>
+              <strong class="block">¿El agente te lo cobró por partes?</strong>
+              Sube los otros vouchers del mismo día: juntos deben sumar la cuota. Falta
+              {{ soles(faltaCentimos) }}.
+            </template>
           </p>
           <p v-else-if="faltaMostrada < 0" class="mt-3 text-[12px] text-error">
-            Los vouchers listos suman más que la cuota: quita el que no corresponde.
+            Los vouchers listos suman más de lo que se debe hoy: quita el que no corresponde.
+          </p>
+          <p
+            v-else-if="moraQuedaPendiente"
+            class="mt-3 rounded-lg bg-aviso-fondo p-3 text-[12px] text-tinta"
+          >
+            <strong class="block">Falta la mora de hoy</strong>
+            Cubre la cuota, pero faltan {{ soles(faltaMostrada) }} de mora. Puedes registrar el
+            pago: esa mora queda pendiente para completarla con otro voucher.
           </p>
 
           <BaseAviso v-if="fallo" tono="error" class="mt-3 text-left">
