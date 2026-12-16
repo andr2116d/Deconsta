@@ -163,8 +163,17 @@ function devolver(motivo: string) {
     </div>
 
     <div class="order-first min-w-0 xl:order-none">
-      <span class="inline-flex rounded-md bg-rosa px-2 py-0.5 text-[11px] font-bold text-ciruela">
+      <span
+        v-if="pago.estado === 'por_verificar'"
+        class="inline-flex rounded-md bg-rosa px-2 py-0.5 text-[11px] font-bold text-ciruela"
+      >
         Solo tú puedes verificarlo
+      </span>
+      <span
+        v-else-if="pago.estado === 'confirmado'"
+        class="inline-flex rounded-md bg-exito-fondo px-2 py-0.5 text-[11px] font-bold text-exito"
+      >
+        Pagado
       </span>
       <h2 class="mt-3 text-[22px] leading-tight font-extrabold tracking-[-0.02em]">
         {{ pago.concepto }}
@@ -203,7 +212,10 @@ function devolver(motivo: string) {
       </ul>
 
       <BaseAviso v-if="fallo" tono="error" class="mt-5">{{ fallo }}</BaseAviso>
-      <div class="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+      <div
+        v-if="pago.estado === 'por_verificar'"
+        class="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"
+      >
         <BaseBoton variante="secundario" :deshabilitado="ocupado" @click="devolviendo = true">
           Devolver
         </BaseBoton>
