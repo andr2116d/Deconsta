@@ -8,6 +8,7 @@ La mora se calcula para un día: el de hoy, para saber cuánto pagar, o el del v
 cuánto se debía cuando se pagó. Lo que no se pagó de la mora al pagar la cuota queda pendiente.
 """
 
+import re
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -54,6 +55,9 @@ def error_tasa(valor: str | None) -> str | None:
     texto = (valor or "").strip().replace(",", ".").rstrip("%").strip()
     if not texto:
         return None
+    # Solo dígitos y un punto: «1e30» o «Infinity» no son un porcentaje.
+    if not re.fullmatch(r"\d{1,3}(\.\d+)?", texto):
+        return "Escribe el porcentaje diario con números, por ejemplo 1 o 0.5."
     try:
         tasa = Decimal(texto)
     except InvalidOperation:

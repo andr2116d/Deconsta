@@ -172,6 +172,18 @@ def _importe(senales: list[Senal], datos: DatosComprobante, esperada: CuotaEsper
     if debida.cobra and esperada.importe < importe < objetivo:
         senales.append(_senal_mora_pendiente(importe, esperada, debida))
         return
+    if esperada.saldo_mora and 0 < importe < objetivo:
+        # La mora pendiente se puede completar por partes: lo que falte sigue pendiente.
+        senales.append(
+            _senal(
+                Capa.IA,
+                "MORA_PARCIAL",
+                f"Este voucher paga {formatear_soles(importe)} de los "
+                f"{formatear_soles(objetivo)} de mora pendiente: el resto seguirá pendiente.",
+                Riesgo.BAJO,
+            )
+        )
+        return
     pagado, total = formatear_soles(importe), formatear_soles(objetivo)
     con_mora = (
         " con la mora aprobada"

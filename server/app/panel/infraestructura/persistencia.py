@@ -158,6 +158,7 @@ class RepositorioPanelSql:
                 " (SELECT count(*) FROM cuota_deuda t WHERE t.deuda_id = d.id) AS cuotas,"
                 " p.mora_pendiente, p.pagado_el FROM pago p JOIN deuda d ON d.id = p.deuda_id"
                 " WHERE p.gerente_id = :gerente_id AND p.mora_pendiente > 0"
+                " AND d.estado = 'registrada'"
                 " AND p.estado IN ('por_verificar', 'confirmado')"
                 " ORDER BY p.pagado_el, d.concepto LIMIT 100"
             ),
