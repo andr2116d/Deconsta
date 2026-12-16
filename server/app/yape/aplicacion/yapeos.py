@@ -582,10 +582,9 @@ class Yapeos:
         yapeo.destinatario = constancia.destinatario
         yapeo.operacion = constancia.operacion
         yapeo.captura_formato = constancia.formato
-        app = {"bcp": "El BCP", "plin": "Plin"}.get(destino.billetera, "Yape")
         if constancia.importe is not None and constancia.importe != destino.importe:
             yapeo.avisos.append(
-                f"{app} muestra S/ {constancia.importe} y la cuota es S/ {destino.importe}."
+                f"La constancia muestra S/ {constancia.importe} y la cuota es S/ {destino.importe}."
             )
         yapeo.paso = Paso.SUBIENDO
         try:
