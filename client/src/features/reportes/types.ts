@@ -20,6 +20,9 @@ export interface ResumenMes extends Cifras {
   vencido: string
   cuotas: number
   cuotas_pagadas: number
+  /** Lo pagado de mora por pagar tarde y lo que falta de ella. */
+  mora?: string
+  mora_pendiente?: string
 }
 
 export interface SerieMensual {

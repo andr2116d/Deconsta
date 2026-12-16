@@ -29,6 +29,7 @@ const datos = reactive<DatosProveedor>({
   telefono: '',
   correo: '',
   direccion: '',
+  mora_diaria: '',
   billetera: { tipo: '', numero: '' },
   cuenta: { banco: '', tipo: '', moneda: '', numero: '', cci: '' },
 })
@@ -65,6 +66,7 @@ onMounted(async () => {
       telefono: p.telefono ?? '',
       correo: p.correo ?? '',
       direccion: p.direccion ?? '',
+      mora_diaria: p.mora_diaria ? `${Number(p.mora_diaria)}` : '',
       billetera: p.billetera ?? { tipo: '', numero: '' },
       cuenta: p.cuenta ? { ...p.cuenta, cci: p.cuenta.cci ?? '' } : datos.cuenta,
     })
@@ -185,6 +187,26 @@ async function guardar() {
           />
           <BaseCampo v-model="datos.direccion" etiqueta="Dirección" :maximo="160" />
         </div>
+      </fieldset>
+
+      <fieldset class="rounded-[16px] border border-borde bg-white p-5 sm:p-6">
+        <legend class="flex items-center gap-2 px-1 text-[15px] font-extrabold">
+          <BaseIcono nombre="calendario" class="size-4 text-acento" />
+          Mora por atraso (opcional)
+        </legend>
+        <div class="mt-2 sm:max-w-[260px]">
+          <BaseCampo
+            v-model="datos.mora_diaria"
+            etiqueta="Mora diaria (%)"
+            modo-entrada="decimal"
+            :maximo="6"
+            :error="errores.mora_diaria"
+          />
+        </div>
+        <p class="mt-1 max-w-[62ch] text-[12px] text-secundario">
+          Si cobra un porcentaje por cada día de atraso, como un banco, escríbelo. Lo propondremos
+          al registrar sus deudas y se podrá cambiar para cada una.
+        </p>
       </fieldset>
 
       <fieldset class="rounded-[16px] border border-borde bg-white p-5 sm:p-6">
