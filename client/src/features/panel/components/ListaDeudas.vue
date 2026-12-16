@@ -221,7 +221,7 @@ const pagar = (c: CuotaPanel) => ({
             :key="`${c.deuda_id}-${c.cuota}`"
             :class="FRANJAS[urgencia(c, hoy)]"
             class="group grid cursor-pointer grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-1.5 px-5 py-3.5 transition-colors hover:bg-rosa-suave lg:table-row lg:p-0"
-            @click="pagaAhora?.(c) ? emit('pagar-ahora', c) : router.push(pagar(c))"
+            @click="router.push(pagar(c))"
           >
             <td class="row-span-4 self-start lg:hidden">
               <InsigniaCategoria

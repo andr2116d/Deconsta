@@ -18,10 +18,14 @@ const lista = ref<HTMLUListElement>()
 const hayAntes = ref(false)
 const hayDespues = ref(false)
 
-// Con el registro simple nada espera autorización: «Por autorizar» no se muestra.
+// Con el registro simple nada nuevo espera autorización: «Por autorizar» se muestra solo
+// mientras queden deudas de antes que esperan al gerente.
+const conPorAutorizar = computed(
+  () => !registro.simple || (registro.opciones?.por_autorizar ?? 0) > 0,
+)
 const pestanas = computed(() =>
   seccionesDe(props.rol, 'pestana')
-    .filter((s) => s.nombre !== 'por-autorizar' || !registro.simple)
+    .filter((s) => s.nombre !== 'por-autorizar' || conPorAutorizar.value)
     .map((s) => ({
       nombre: s.nombre,
       icono: s.icono,

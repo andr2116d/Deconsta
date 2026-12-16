@@ -79,7 +79,8 @@ const datos = reactive({
   mora_diaria: '',
 })
 // En el registro simple, una sola cuota.
-if (props.opciones?.simple) datos.en_cuotas = false
+// En el registro simple, sin foto, una sola cuota; con foto se respeta el cronograma leído.
+if (props.opciones?.simple && !props.documento) datos.en_cuotas = false
 /** «Registrar y pagar»: hay un proveedor elegido y se puede pagar desde el celular. */
 // Pagar es de la asistente: el gerente solo registra.
 const puedePagar = computed(
@@ -299,7 +300,7 @@ async function enviar(pagar = false) {
         ayuda="Cómo la reconocerás en tu agenda, por ejemplo «Luz de la casa · setiembre»."
       />
 
-      <label v-if="!simple" class="mb-4 flex items-start gap-2.5 text-[13px]">
+      <label v-if="!simple || documento" class="mb-4 flex items-start gap-2.5 text-[13px]">
         <input
           v-model="datos.en_cuotas"
           type="checkbox"

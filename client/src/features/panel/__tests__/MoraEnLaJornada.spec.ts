@@ -52,6 +52,9 @@ describe('La mora en la jornada', () => {
     expect(texto).toContain('S/ 103.00')
     expect(texto).toContain('S/ 100.00 + S/ 3.00 de mora')
     expect(texto).toContain('1 % diario, 3 días')
+    // Tocar la fila solo abre el pago: nunca envía dinero.
+    await lista.get('tbody tr').trigger('click')
+    expect(lista.emitted('pagar-ahora')).toBeUndefined()
     const boton = lista.findAll('button').find((b) => b.text().includes('Pagar ahora'))!
     await boton.trigger('click')
     expect(lista.emitted('pagar-ahora')![0]![0]).toMatchObject({ deuda_id: 'd1' })

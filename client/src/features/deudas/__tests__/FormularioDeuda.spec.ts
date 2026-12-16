@@ -153,6 +153,27 @@ describe('FormularioDeuda', () => {
     expect(formulario.text()).toMatch(/S\/\s712\.75/)
   })
 
+  it('en el registro simple, con foto, el cronograma conserva sus cuotas', () => {
+    const formulario = mount(FormularioDeuda, {
+      props: {
+        documento: documento({
+          ...PROPUESTA,
+          tipo: 'cronograma',
+          cuotas: [
+            { numero: 1, vence_el: '2026-11-15', importe: '350.00' },
+            { numero: 2, vence_el: '2026-12-15', importe: '362.75' },
+          ],
+        }),
+        rol: 'asistente',
+        opciones: { simple: true, pago_celular: false, proveedores: [] },
+      },
+      attachTo: document.body,
+    })
+
+    expect(formulario.text()).toContain('2 cuotas')
+    expect(formulario.text()).toMatch(/S\/\s712\.75/)
+  })
+
   it('sugiere crear la categoría que propuso el análisis o dejarla en Otros', async () => {
     const formulario = montar(
       documento({ ...PROPUESTA, tipo: 'papeleta', categoria_nueva: 'Papeletas' }),
