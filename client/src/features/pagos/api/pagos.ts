@@ -59,6 +59,10 @@ export const listarPagos = (estado?: EstadoPago) =>
 
 export const consultarPago = (id: string) => solicitar<PagoDetalle>(pago(id))
 
+/** Completa con otros vouchers la mora diaria que faltó al pagar la cuota. */
+export const completarMora = (id: string, comprobantes: string[]) =>
+  enviarJson<Pago>(pago(id, 'mora'), { comprobantes })
+
 export const confirmarPago = (id: string) => enviarJson<PagoDetalle>(pago(id, 'confirmacion'))
 
 export const devolverPago = (id: string, motivo: string) =>

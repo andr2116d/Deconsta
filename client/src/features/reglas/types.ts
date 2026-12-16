@@ -44,3 +44,13 @@ export interface Evaluacion {
   motivos: Array<{ codigo: CodigoMotivo; detalle: string }>
   titular_reconocido: string | null
 }
+
+/**
+ * Para una demostración: con el modo prueba activo no se comprueba a nombre de quién están las
+ * cuentas y se aceptan documentos y vouchers inventados (se revisan el monto y la fecha).
+ */
+export interface ModoPrueba {
+  activo: boolean
+  /** Desde cuándo está activo (ISO); null si no lo está. */
+  desde: string | null
+}

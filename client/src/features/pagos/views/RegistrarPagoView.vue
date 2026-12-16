@@ -7,6 +7,7 @@ import { cuandoVence } from '@/features/calendario/fechas'
 import { ACEPTAR } from '@/features/deudas/composables/useAnalisisDocumento'
 import { formatearFecha, nombresLugares, textoVencida } from '@/features/deudas/catalogo'
 import { formatearSoles } from '@/features/reglas/importes'
+import { tasa } from '@/features/deudas/mora'
 import PagarConYape from '@/features/yape/components/PagarConYape.vue'
 import { ErrorApi } from '@/shared/api/http'
 import BaseAviso from '@/shared/components/BaseAviso.vue'
@@ -76,7 +77,14 @@ const objetivoCentimos = computed(() =>
     ? cuotaCentimos.value + moraAprobada.value
     : cuotaCentimos.value,
 )
-const faltaCentimos = computed(() => objetivoCentimos.value - sumaCentimos.value)
+// Con mora diaria vale la cuota con hasta la mora del día del voucher: lo que falte de mora queda
+// pendiente. El backend calcula la mora de ese día; aquí basta con que cubra la cuota.
+const moraDiaria = computed(() => Boolean(cuota.value?.mora_diaria))
+const faltaCentimos = computed(() =>
+  moraDiaria.value
+    ? Math.max(0, cuotaCentimos.value - sumaCentimos.value)
+    : objetivoCentimos.value - sumaCentimos.value,
+)
 const soles = (centimos: number) => formatearSoles(centimos / 100)
 const porPartes = computed(
   () =>
@@ -261,9 +269,17 @@ onMounted(cargar)
                 Se paga en: {{ nombresLugares(cuota.lugares_pago) }}
               </p>
             </div>
-            <strong class="text-[26px] font-extrabold tracking-[-0.03em]">
-              {{ formatearSoles(cuota.importe) }}
-            </strong>
+            <div class="text-right">
+              <strong class="block text-[26px] font-extrabold tracking-[-0.03em]">
+                {{ formatearSoles(cuota.importe) }}
+              </strong>
+              <small
+                v-if="moraDiaria && Number(cuota.mora_hoy) > 0"
+                class="text-[12px] font-bold text-error"
+              >
+                + {{ formatearSoles(cuota.mora_hoy!) }} de mora hoy
+              </small>
+            </div>
           </div>
           <p
             class="mt-3 inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-bold"
@@ -278,6 +294,23 @@ onMounted(cargar)
             · {{ formatearFecha(cuota.vence_el) }}
           </p>
         </article>
+
+        <BaseAviso
+          v-if="moraDiaria"
+          :tono="Number(cuota.mora_hoy) > 0 ? 'aviso' : 'info'"
+          :titulo="`Cobra ${tasa(cuota.mora_diaria!)} diario de mora`"
+        >
+          <template v-if="Number(cuota.mora_hoy) > 0">
+            Hoy se deben
+            {{ soles(cuotaCentimos + aCentimos(cuota.mora_hoy)) }}:
+            {{ formatearSoles(cuota.importe) }} de la cuota y
+            {{ formatearSoles(cuota.mora_hoy!) }} por {{ cuota.mora_dias }}
+            {{ cuota.mora_dias === 1 ? 'día' : 'días' }} de atraso.
+          </template>
+          <template v-else>Aún no vence: si se paga a tiempo, no hay mora.</template>
+          Vale lo que se debía el día del voucher. Si se pagó sin la mora, el pago se registra y la
+          mora queda pendiente para completarla con otro voucher.
+        </BaseAviso>
 
         <PagarConYape
           v-if="rol === 'asistente' && !bloqueado && !moraEspera && !vouchers.length"
@@ -308,7 +341,7 @@ onMounted(cargar)
             {{ formatearSoles(cuota.mora!.importe) }}, o solo la cuota si al final la empresa no la
             cobró.
           </BaseAviso>
-          <template v-else-if="cuota.vencida_hace">
+          <template v-else-if="cuota.vencida_hace && !moraDiaria">
             <BaseAviso
               v-if="cuota.mora?.estado === 'rechazada'"
               tono="aviso"

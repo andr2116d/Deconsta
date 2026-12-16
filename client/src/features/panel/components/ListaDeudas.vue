@@ -6,6 +6,7 @@ import { diasEntre } from '@/features/calendario/fechas'
 import InsigniaCategoria from '@/features/categorias/components/InsigniaCategoria.vue'
 import type { Categoria } from '@/features/categorias/types'
 import { formatearFecha } from '@/features/deudas/catalogo'
+import { tasa } from '@/features/deudas/mora'
 import { formatearSoles } from '@/features/reglas/importes'
 import BaseIcono from '@/shared/components/BaseIcono.vue'
 
@@ -26,7 +27,16 @@ const props = defineProps<{
   categoriaDe: (id: string | null) => Categoria | undefined
   vacio: string
   nota?: (c: CuotaPanel) => { texto: string; clase: string } | null
+  /** Las que se pagan con un botón, sin subir voucher (la asistente, si la cobra un proveedor). */
+  pagaAhora?: (c: CuotaPanel) => boolean
 }>()
+const emit = defineEmits<{ 'pagar-ahora': [cuota: CuotaPanel] }>()
+
+const conMora = (c: CuotaPanel) => Number(c.mora ?? 0) > 0
+const totalDe = (c: CuotaPanel) => c.total ?? c.importe
+/** «S/ 100.00 + S/ 3.00 de mora (1 % diario, 3 días)». */
+const detalleMora = (c: CuotaPanel) =>
+  `${formatearSoles(c.importe)} + ${formatearSoles(c.mora!)} de mora (${tasa(c.mora_diaria!)} diario, ${c.mora_dias} ${c.mora_dias === 1 ? 'día' : 'días'})`
 
 const router = useRouter()
 
@@ -211,7 +221,7 @@ const pagar = (c: CuotaPanel) => ({
             :key="`${c.deuda_id}-${c.cuota}`"
             :class="FRANJAS[urgencia(c, hoy)]"
             class="group grid cursor-pointer grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-1.5 px-5 py-3.5 transition-colors hover:bg-rosa-suave lg:table-row lg:p-0"
-            @click="router.push(pagar(c))"
+            @click="pagaAhora?.(c) ? emit('pagar-ahora', c) : router.push(pagar(c))"
           >
             <td class="row-span-4 self-start lg:hidden">
               <InsigniaCategoria
@@ -249,7 +259,10 @@ const pagar = (c: CuotaPanel) => ({
               </span>
             </td>
             <td class="text-right text-[15px] font-extrabold tabular-nums lg:hidden">
-              {{ formatearSoles(c.importe) }}
+              <span :class="conMora(c) ? 'text-error' : ''">{{ formatearSoles(totalDe(c)) }}</span>
+              <small v-if="conMora(c)" class="block text-[11px] font-bold text-error">
+                con {{ formatearSoles(c.mora!) }} de mora
+              </small>
             </td>
             <td class="col-span-2 text-[12px] text-secundario lg:px-3 lg:py-3 lg:text-[13px]">
               <span class="lg:hidden">Se paga a </span>
@@ -286,11 +299,29 @@ const pagar = (c: CuotaPanel) => ({
             </td>
             <td
               class="hidden text-right text-[14px] font-extrabold whitespace-nowrap tabular-nums lg:table-cell lg:px-3 lg:py-3"
+              :title="conMora(c) ? detalleMora(c) : undefined"
             >
-              {{ formatearSoles(c.importe) }}
+              <span :class="conMora(c) ? 'text-error' : ''">{{ formatearSoles(totalDe(c)) }}</span>
+              <small v-if="conMora(c)" class="block text-[11px] font-bold text-error">
+                {{ formatearSoles(c.importe) }} + {{ formatearSoles(c.mora!) }} de mora
+              </small>
             </td>
             <td class="col-span-3 lg:py-3 lg:pr-5 lg:pl-2 lg:text-right">
+              <p v-if="conMora(c)" class="mb-2 text-[11px] text-error lg:hidden">
+                {{ detalleMora(c) }}
+              </p>
+              <button
+                v-if="pagaAhora?.(c)"
+                type="button"
+                :aria-label="`Pagar ahora ${c.concepto}`"
+                class="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-[9px] bg-acento px-3 text-[12px] font-bold whitespace-nowrap text-white transition hover:bg-acento-hover motion-reduce:transition-none"
+                @click.stop="emit('pagar-ahora', c)"
+              >
+                <BaseIcono nombre="billetera" class="size-3.5" />
+                Pagar ahora
+              </button>
               <RouterLink
+                v-else
                 :to="pagar(c)"
                 :aria-label="`Pagar ${c.concepto}`"
                 title="Pagar"

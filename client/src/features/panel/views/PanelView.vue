@@ -42,16 +42,24 @@ const encabezado = computed(() => {
   if (!p) return { titulo: '', detalle: '' }
   if (p.resumen) {
     const m = p.resumen.mes
-    const falta = Number(m.por_pagar) + Number(m.atrasado)
     const vencido = Number(m.vencido) + Number(m.atrasado)
     const hoy = agrupar(p.resumen.cuotas, p.hoy).find((g) => g.urgencia === 'hoy')?.total ?? 0
+    const mora = p.resumen.cuotas.reduce((suma, c) => suma + Number(c.mora ?? 0), 0)
+    // Lo que falta pagar hoy: con la mora diaria que ya corre.
+    const falta = Number(m.por_pagar) + Number(m.atrasado) + mora
     const partes = [
       vencido ? `${formatearSoles(vencido)} ya venció` : '',
       hoy ? `${formatearSoles(hoy)} vence hoy` : '',
+      mora ? `la mora por atraso ya suma ${formatearSoles(mora)}` : '',
     ].filter(Boolean)
     return {
       titulo: falta ? `Falta pagar ${formatearSoles(falta)}.` : 'Todo lo del mes está pagado.',
-      detalle: partes.length ? `${partes.join(' y ')}.`.replace(/^./, (l) => l.toUpperCase()) : '',
+      detalle: partes.length
+        ? `${partes.slice(0, -1).join(', ')}${partes.length > 1 ? ' y ' : ''}${partes[partes.length - 1]}.`.replace(
+            /^./,
+            (l) => l.toUpperCase(),
+          )
+        : '',
     }
   }
   if (p.jornada) {
@@ -161,12 +169,16 @@ watch(
       :resumen="panel.resumen"
       :hoy="panel.hoy"
       :categoria-de="categoriaDe"
+      @actualizar="cargar"
+      @sesion-terminada="sesionTerminada"
     />
     <JornadaAsistente
       v-else-if="panel.jornada"
       :jornada="panel.jornada"
       :hoy="panel.hoy"
       :categoria-de="categoriaDe"
+      @actualizar="cargar"
+      @sesion-terminada="sesionTerminada"
     />
   </section>
 </template>
