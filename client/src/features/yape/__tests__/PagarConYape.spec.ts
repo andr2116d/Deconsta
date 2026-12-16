@@ -163,9 +163,9 @@ describe('PagarConYape', () => {
     api.consultarYapeo.mockResolvedValue(yapeo({ billetera: 'plin', paso: 'enviando' }))
     const envoltorio = await montar()
 
-    expect(texto()).toContain('Pagar con Plin')
-    expect(texto()).toContain('tiene Plin')
-    await boton(envoltorio, 'con Plin').trigger('click')
+    expect(texto()).toContain('Pagar ahora')
+    expect(texto()).not.toMatch(/Plin|BBVA|Yape|BCP|transfer/)
+    await boton(envoltorio, 'Pagar S/').trigger('click')
     await avanzar()
 
     expect(texto()).toContain('Estamos procesando tu pago')
@@ -193,16 +193,15 @@ describe('PagarConYape', () => {
     api.descargarComprobante.mockResolvedValue(new Blob(['jpg']))
     const envoltorio = await montar()
 
-    expect(texto()).toContain('Pagar con transferencia BCP')
-    expect(texto()).toContain('tiene cuenta en el BCP (Cta. •••• 1040)')
-    expect(texto()).toContain('a nombre del proveedor')
-    await boton(envoltorio, 'con transferencia BCP').trigger('click')
+    expect(texto()).toContain('Pagar ahora')
+    expect(texto()).not.toMatch(/Plin|BBVA|Yape|BCP|transfer/)
+    await boton(envoltorio, 'Pagar S/').trigger('click')
     await avanzar()
 
     expect(texto()).toContain('Estamos procesando tu pago')
     expect(texto()).not.toContain('celular')
     await avanzar()
-    expect(texto()).toMatch(/Pagaste S\/\s1\.00 con transferencia BCP/)
+    expect(texto()).toMatch(/Pagaste S\/\s1\.00/)
     // El número de operación lo leyó Deconsta en el BCP.
     expect(texto()).toContain('02354845')
     expect(texto()).toContain('UTILES LA PIZARRA SAC')
@@ -217,22 +216,22 @@ describe('PagarConYape', () => {
     })
     const envoltorio = await montar()
 
-    expect(texto()).toContain('cuenta del BCP en soles con su clave de internet')
-    expect(boton(envoltorio, 'con transferencia BCP').attributes('disabled')).toBeDefined()
+    expect(texto()).toContain('aún no configuró sus medios de pago')
+    expect(boton(envoltorio, 'Pagar S/').attributes('disabled')).toBeDefined()
   })
 
   it('no deja yapear sin la clave del gerente ni sin el celular', async () => {
     api.consultarDestino.mockResolvedValue({ ...DESTINO, configurado: false })
     let envoltorio = await montar()
-    expect(texto()).toContain('aún no registró su Yape')
-    expect(boton(envoltorio, 'con Yape').attributes('disabled')).toBeDefined()
+    expect(texto()).toContain('aún no configuró sus medios de pago')
+    expect(boton(envoltorio, 'Pagar S/').attributes('disabled')).toBeDefined()
     envoltorio.unmount()
 
     api.consultarDestino.mockResolvedValue({ ...DESTINO, conectado: false })
     envoltorio = await montar()
     expect(texto()).toContain('El servicio de pagos no está disponible')
     expect(texto()).not.toContain('celular')
-    expect(boton(envoltorio, 'con Yape').attributes('disabled')).toBeDefined()
+    expect(boton(envoltorio, 'Pagar S/').attributes('disabled')).toBeDefined()
   })
 
   it('yapea, espera la revisión de la constancia y registra el pago confirmado', async () => {
@@ -250,7 +249,7 @@ describe('PagarConYape', () => {
     api.descargarComprobante.mockResolvedValue(new Blob(['png']))
     const envoltorio = await montar()
 
-    await boton(envoltorio, 'con Yape').trigger('click')
+    await boton(envoltorio, 'Pagar S/').trigger('click')
     await flushPromises()
     expect(api.iniciarYapeo).toHaveBeenCalledWith('d1', 1)
     expect(texto()).toContain('Estamos procesando tu pago')
@@ -263,7 +262,7 @@ describe('PagarConYape', () => {
     await avanzar(1500)
 
     expect(api.registrarPagoYapeo).toHaveBeenCalledWith('y1')
-    expect(texto()).toMatch(/Pagaste S\/\s1\.00 con Yape/)
+    expect(texto()).toMatch(/Pagaste S\/\s1\.00/)
     expect(texto()).toContain('registrado y confirmado')
     expect(texto()).toContain('36714958')
     // Avisa que pagó al cerrar, después de ver la constancia.
@@ -283,7 +282,7 @@ describe('PagarConYape', () => {
     api.descargarComprobante.mockResolvedValue(new Blob(['png']))
     const envoltorio = await montar()
 
-    await boton(envoltorio, 'con Yape').trigger('click')
+    await boton(envoltorio, 'Pagar S/').trigger('click')
     await avanzar()
 
     expect(api.registrarPagoYapeo).toHaveBeenCalledWith('y1')
@@ -303,7 +302,7 @@ describe('PagarConYape', () => {
     api.descargarComprobante.mockResolvedValue(new Blob(['png']))
     const envoltorio = await montar()
 
-    await boton(envoltorio, 'con Yape').trigger('click')
+    await boton(envoltorio, 'Pagar S/').trigger('click')
     await avanzar()
     expect(texto()).toContain('Sin conexión.')
 
@@ -327,7 +326,7 @@ describe('PagarConYape', () => {
     )
     const envoltorio = await montar()
 
-    await boton(envoltorio, 'con Yape').trigger('click')
+    await boton(envoltorio, 'Pagar S/').trigger('click')
     await avanzar()
 
     expect(texto()).toContain('No sabemos si el dinero salió')
@@ -348,7 +347,7 @@ describe('PagarConYape', () => {
     )
     const envoltorio = await montar()
 
-    await boton(envoltorio, 'con Yape').trigger('click')
+    await boton(envoltorio, 'Pagar S/').trigger('click')
     await avanzar()
 
     expect(texto()).toContain('No se envió dinero')

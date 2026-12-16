@@ -3,7 +3,6 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 import { consultarComprobante, descargarComprobante } from '@/features/pagos/api/pagos'
 import type { Comprobante, Pago } from '@/features/pagos/types'
-import { BILLETERAS } from '@/features/proveedores/formato'
 import { formatearSoles } from '@/features/reglas/importes'
 import { ErrorApi } from '@/shared/api/http'
 import BaseAviso from '@/shared/components/BaseAviso.vue'
@@ -18,7 +17,7 @@ import {
   iniciarYapeo,
   registrarPagoYapeo,
 } from '../api/yape'
-import type { DestinoYape, MedioPago, PasoYapeo, Yapeo } from '../types'
+import type { DestinoYape, PasoYapeo, Yapeo } from '../types'
 
 /**
  * La asistente paga la cuota sin tocar el celular. Solo aparece si la deuda la cobra un proveedor
@@ -61,10 +60,6 @@ let vigente = true
 
 const espera = (ms: number) => new Promise((resolver) => setTimeout(resolver, ms))
 
-/** La app del gerente en la que se ven los movimientos de cada medio. */
-const APPS: Record<MedioPago, string> = { yape: 'Yape', plin: 'BBVA', bcp: 'el BCP' }
-const MEDIOS: Record<MedioPago, string> = { ...BILLETERAS, bcp: 'transferencia BCP' }
-
 const listo = computed(() => Boolean(destino.value?.conectado && destino.value.configurado))
 const trabajando = computed(() => abierto.value && ocupado.value)
 const enDuda = computed(() => yapeo.value?.envio === 'en_duda')
@@ -74,9 +69,6 @@ const enviado = computed(() => yapeo.value?.envio === 'si')
 const porRegistrar = computed(
   () => !ocupado.value && !pago.value && Boolean(yapeo.value?.comprobante_id) && !fallo.value,
 )
-/** «Yape», «Plin» o «transferencia BCP»: con lo que se paga. */
-const medio = computed(() => MEDIOS[destino.value?.billetera ?? 'yape'])
-const transferencia = computed(() => destino.value?.billetera === 'bcp')
 const operacion = computed(
   () => yapeo.value?.operacion ?? comprobante.value?.lectura?.numero_operacion ?? null,
 )
@@ -176,8 +168,8 @@ async function pagar() {
     const final = await seguirYapeo(yapeo.value.id)
     if (!final) {
       if (vigente) {
-        const app = APPS[destino.value?.billetera ?? 'yape']
-        error.value = `Tu pago está tardando más de lo normal. No lo vuelvas a intentar todavía: pídele a tu gerente que revise sus movimientos en ${app}.`
+        error.value =
+          'Tu pago está tardando más de lo normal. No lo vuelvas a intentar todavía: pídele a tu gerente que revise sus movimientos.'
       }
       return
     }
@@ -253,24 +245,13 @@ onBeforeUnmount(() => {
         <BaseIcono nombre="billetera" class="size-5" />
       </span>
       <div class="min-w-0 flex-1">
-        <h2 id="titulo-yape" class="text-[14px] font-extrabold">Pagar con {{ medio }}</h2>
-        <p v-if="transferencia" class="text-[12px] text-secundario">
-          {{ destino.proveedor }} tiene cuenta en el BCP ({{ destino.numero }}). Deconsta le
-          transfiere {{ formatearSoles(destino.importe) }} desde la cuenta del BCP de tu gerente,
-          después de comprobar que la cuenta está a nombre del proveedor, y registra el pago con su
-          constancia.
-        </p>
-        <p v-else class="text-[12px] text-secundario">
-          {{ destino.proveedor }} tiene {{ medio }} ({{ destino.numero }}). Deconsta paga
-          {{ formatearSoles(destino.importe) }} con el {{ medio }} de tu gerente y registra el pago
-          con su constancia.
+        <h2 id="titulo-yape" class="text-[14px] font-extrabold">Pagar ahora</h2>
+        <p class="text-[12px] text-secundario">
+          Deconsta le paga {{ formatearSoles(destino.importe) }} a {{ destino.proveedor }} y
+          registra el pago con su constancia.
         </p>
         <p v-if="!destino.configurado" class="mt-2 text-[12px] font-bold text-aviso">
-          {{
-            transferencia
-              ? 'Tu gerente aún no registró su cuenta del BCP en soles con su clave de internet.'
-              : `Tu gerente aún no registró su ${medio} con su clave.`
-          }}
+          Tu gerente aún no configuró sus medios de pago para pagar a este proveedor.
         </p>
         <p v-else-if="!destino.conectado" class="mt-2 text-[12px] font-bold text-aviso">
           El servicio de pagos no está disponible en este momento. Inténtalo más tarde.
@@ -283,17 +264,12 @@ onBeforeUnmount(() => {
       </BaseBoton>
       <BaseBoton :deshabilitado="!listo" @click="pagar">
         <BaseIcono nombre="billetera" class="size-4" />
-        Pagar {{ formatearSoles(destino.importe) }} con {{ medio }}
+        Pagar {{ formatearSoles(destino.importe) }}
       </BaseBoton>
     </div>
   </section>
 
-  <BaseDialogo
-    :abierto="abierto"
-    :titulo="`Pagar con ${medio}`"
-    :obligatorio="trabajando"
-    @cerrar="cerrar"
-  >
+  <BaseDialogo :abierto="abierto" titulo="Pagar" :obligatorio="trabajando" @cerrar="cerrar">
     <div class="px-5 py-6 sm:px-7" aria-live="polite">
       <template v-if="destino">
         <p class="text-[13px] text-secundario">
@@ -339,9 +315,7 @@ onBeforeUnmount(() => {
             >
               <BaseIcono nombre="check" class="size-7" />
             </span>
-            <p class="text-[18px] font-extrabold">
-              Pagaste {{ formatearSoles(pago.importe) }} con {{ medio }}
-            </p>
+            <p class="text-[18px] font-extrabold">Pagaste {{ formatearSoles(pago.importe) }}</p>
             <p class="text-[12px] text-secundario">El pago quedó registrado y confirmado.</p>
           </div>
           <dl
@@ -359,7 +333,7 @@ onBeforeUnmount(() => {
           <img
             v-if="vista"
             :src="vista"
-            :alt="`Constancia de ${medio}`"
+            alt="Constancia del pago"
             class="mx-auto mt-4 max-h-[420px] rounded-lg border border-borde"
           />
         </template>
