@@ -15,8 +15,16 @@ import { consultarMes, consultarSerie } from '../api/reportes'
 import AccionesReporte from '../components/AccionesReporte.vue'
 import GraficoEntidades from '../components/GraficoEntidades.vue'
 import GraficoMensual from '../components/GraficoMensual.vue'
-import { ESTADOS_CUOTA, OTRAS, avance, claveEntidad, nombreEntidad } from '../formato'
-import type { ReporteMes, SerieMensual } from '../types'
+import {
+  ESTADOS_CUOTA,
+  OTRAS,
+  avance,
+  claveEntidad,
+  conMora,
+  moraDeCuota,
+  nombreEntidad,
+} from '../formato'
+import type { CuotaReporte, ReporteMes, SerieMensual } from '../types'
 
 /**
  * Reportes del gerente. Un solo gráfico de barras con dos niveles: el total que hay que pagar en
@@ -71,12 +79,50 @@ const recientes = computed(() => [...meses.value].reverse())
 const nombres = computed(
   () => new Map((reporte.value?.entidades ?? []).map((e) => [claveEntidad(e), nombreEntidad(e)])),
 )
-const cuotas = computed(() =>
+const delMes = computed(() =>
   (reporte.value?.cuotas ?? []).filter(
     (c) => !entidad.value || (c.entidad ?? OTRAS) === claveEntidad(entidad.value),
   ),
 )
-const totalCuotas = computed(() => cuotas.value.reduce((t, c) => t + Number(c.importe), 0))
+// Qué cuotas ver: todas, las que cobran o cobraron mora, las pagadas o las que faltan pagar.
+const FILTROS = [
+  { valor: 'todas', texto: 'Todas' },
+  { valor: 'mora', texto: 'Con mora' },
+  { valor: 'pagadas', texto: 'Pagadas' },
+  { valor: 'por_pagar', texto: 'Por pagar' },
+] as const
+type Filtro = (typeof FILTROS)[number]['valor']
+const filtro = ref<Filtro>('todas')
+const pagada = (c: CuotaReporte) => c.estado === 'pagada' || c.estado === 'por_verificar'
+const cuotas = computed(() =>
+  delMes.value.filter((c) =>
+    filtro.value === 'mora'
+      ? conMora(c)
+      : filtro.value === 'pagadas'
+        ? pagada(c)
+        : filtro.value === 'por_pagar'
+          ? !pagada(c)
+          : true,
+  ),
+)
+// Otro mes u otra entidad: se vuelve a ver todo.
+watch([mesElegido, entidad], () => (filtro.value = 'todas'))
+const cuantas = (f: Filtro) =>
+  f === 'todas'
+    ? delMes.value.length
+    : f === 'mora'
+      ? delMes.value.filter(conMora).length
+      : f === 'pagadas'
+        ? delMes.value.filter(pagada).length
+        : delMes.value.filter((c) => !pagada(c)).length
+const suma = (campo: (c: CuotaReporte) => number) => cuotas.value.reduce((t, c) => t + campo(c), 0)
+const totales = computed(() => ({
+  original: suma((c) => Number(c.importe)),
+  moraPagada: suma((c) => Number(c.mora)),
+  moraPorPagar: suma((c) => Number(c.mora_pendiente) + Number(c.mora_hoy)),
+  total: suma((c) => Number(c.total)),
+  faltaHoy: suma((c) => (pagada(c) ? Number(c.mora_pendiente) : Number(c.total))),
+}))
 
 // Para quien usa lector de pantalla: qué muestra el gráfico después de cada elección.
 const anuncio = computed(() => {
@@ -459,12 +505,38 @@ onMounted(cargar)
             }}
           </span>
         </h2>
+        <div
+          role="radiogroup"
+          aria-label="Qué cuotas ver"
+          class="flex flex-wrap gap-1.5 px-5 pb-3 sm:px-6"
+        >
+          <button
+            v-for="f in FILTROS"
+            :key="f.valor"
+            type="button"
+            role="radio"
+            :aria-checked="filtro === f.valor"
+            :disabled="!cuantas(f.valor)"
+            class="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-[12px] font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-40"
+            :class="
+              filtro === f.valor
+                ? 'border-acento bg-acento text-white'
+                : 'border-borde bg-white text-secundario enabled:hover:border-acento enabled:hover:text-acento'
+            "
+            @click="filtro = f.valor"
+          >
+            {{ f.texto }}
+            <span class="tabular-nums opacity-80">{{ cuantas(f.valor) }}</span>
+          </button>
+        </div>
         <table class="w-full border-collapse text-left text-[13px]">
           <thead class="hidden bg-fondo text-[11px] text-secundario sm:table-header-group">
             <tr>
               <th scope="col" class="px-6 py-2.5 font-bold">Concepto</th>
               <th scope="col" class="px-3 py-2.5 font-bold">Vence</th>
-              <th scope="col" class="px-3 py-2.5 text-right font-bold">Importe</th>
+              <th scope="col" class="px-3 py-2.5 text-right font-bold">Original</th>
+              <th scope="col" class="px-3 py-2.5 text-right font-bold">Mora</th>
+              <th scope="col" class="px-3 py-2.5 text-right font-bold">Total</th>
               <th scope="col" class="px-6 py-2.5 font-bold">Estado</th>
             </tr>
           </thead>
@@ -484,8 +556,25 @@ onMounted(cargar)
               <td class="order-3 text-[12px] text-secundario sm:px-3 sm:py-3 sm:text-[13px]">
                 <span class="sm:hidden">Vence el </span>{{ formatearFecha(c.vence_el) }}
               </td>
-              <td class="order-2 text-right font-extrabold tabular-nums sm:px-3 sm:py-3">
+              <td
+                class="order-5 text-[12px] tabular-nums sm:px-3 sm:py-3 sm:text-right sm:text-[13px]"
+              >
+                <span class="text-secundario sm:hidden">Sin mora: </span>
                 {{ formatearSoles(c.importe) }}
+              </td>
+              <td class="order-6 text-right sm:px-3 sm:py-3">
+                <span class="block font-bold tabular-nums" :class="moraDeCuota(c).tono">
+                  {{ moraDeCuota(c).cifra }}
+                </span>
+                <small class="block text-[11px] text-secundario">
+                  {{ moraDeCuota(c).detalle }}
+                </small>
+              </td>
+              <td class="order-2 text-right font-extrabold tabular-nums sm:px-3 sm:py-3">
+                {{ formatearSoles(c.total) }}
+                <small class="block text-[11px] font-normal text-secundario">
+                  {{ pagada(c) ? 'pagado' : 'a pagar hoy' }}
+                </small>
               </td>
               <td class="order-4 justify-self-end sm:px-6 sm:py-3">
                 <span
@@ -494,18 +583,51 @@ onMounted(cargar)
                 >
                   {{ ESTADOS_CUOTA[c.estado].texto }}
                 </span>
+                <small v-if="c.pagado_el" class="mt-1 block text-[11px] text-secundario">
+                  el {{ formatearFecha(c.pagado_el) }}
+                </small>
+              </td>
+            </tr>
+            <tr v-if="!cuotas.length" class="block sm:table-row">
+              <td
+                colspan="6"
+                class="block px-6 py-6 text-center text-[13px] text-secundario sm:table-cell"
+              >
+                No hay cuotas con este filtro.
               </td>
             </tr>
           </tbody>
         </table>
-        <p
-          class="flex flex-wrap items-center justify-between gap-2 border-t border-borde bg-rosa-suave px-5 py-3 text-[13px] sm:px-6"
+        <dl
+          class="grid grid-cols-2 gap-x-6 gap-y-2 border-t border-borde bg-rosa-suave px-5 py-3 text-[12px] sm:grid-cols-5 sm:px-6"
         >
-          <span class="text-secundario">
-            {{ cuotas.length }} {{ cuotas.length === 1 ? 'cuota' : 'cuotas' }}
-          </span>
-          <strong class="font-extrabold tabular-nums">{{ formatearSoles(totalCuotas) }}</strong>
-        </p>
+          <div>
+            <dt class="text-secundario">
+              {{ cuotas.length }} {{ cuotas.length === 1 ? 'cuota' : 'cuotas' }}, sin mora
+            </dt>
+            <dd class="font-extrabold tabular-nums">{{ formatearSoles(totales.original) }}</dd>
+          </div>
+          <div>
+            <dt class="text-secundario">Mora pagada</dt>
+            <dd class="font-extrabold tabular-nums">{{ formatearSoles(totales.moraPagada) }}</dd>
+          </div>
+          <div>
+            <dt class="text-secundario">Mora por pagar</dt>
+            <dd class="font-extrabold text-aviso tabular-nums">
+              {{ formatearSoles(totales.moraPorPagar) }}
+            </dd>
+          </div>
+          <div>
+            <dt class="text-secundario">Total con mora</dt>
+            <dd class="font-extrabold tabular-nums">{{ formatearSoles(totales.total) }}</dd>
+          </div>
+          <div>
+            <dt class="text-secundario">Falta pagar hoy</dt>
+            <dd class="font-extrabold text-error tabular-nums">
+              {{ formatearSoles(totales.faltaHoy) }}
+            </dd>
+          </div>
+        </dl>
       </section>
     </template>
   </section>

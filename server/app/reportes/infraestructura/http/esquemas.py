@@ -34,9 +34,10 @@ class ResumenMesSalida(BaseModel):
     vencido: str
     cuotas: int
     cuotas_pagadas: int
-    # Lo pagado de mora por pagar tarde y lo que falta de ella.
+    # Lo pagado de mora por pagar tarde, lo que falta de ella y la que corre hoy en lo vencido.
     mora: str = "0.00"
     mora_pendiente: str = "0.00"
+    mora_hoy: str = "0.00"
 
     @classmethod
     def desde(cls, r: ResumenMes) -> "ResumenMesSalida":
@@ -50,6 +51,7 @@ class ResumenMesSalida(BaseModel):
             cuotas_pagadas=r.cuotas_pagadas,
             mora=_soles(r.mora),
             mora_pendiente=_soles(r.mora_pendiente),
+            mora_hoy=_soles(r.mora_hoy),
         )
 
 
@@ -78,6 +80,12 @@ class CuotaReporteSalida(BaseModel):
     # Lo pagado de mora con la cuota y lo que falta de ella.
     mora: str = "0.00"
     mora_pendiente: str = "0.00"
+    # La tasa diaria de la deuda; sin pagar, la mora de hoy; los días de atraso, y el total: lo
+    # pagado (cuota con su mora) o lo que se debe hoy.
+    mora_diaria: str | None = None
+    mora_hoy: str = "0.00"
+    dias_atraso: int = 0
+    total: str = "0.00"
 
     @classmethod
     def desde(cls, c: CuotaReporte, nombres: dict[UUID, str]) -> "CuotaReporteSalida":
@@ -95,6 +103,10 @@ class CuotaReporteSalida(BaseModel):
             entidad=c.entidad.clave if c.entidad else None,
             mora=_soles(c.mora),
             mora_pendiente=_soles(c.mora_pendiente),
+            mora_diaria=_soles(c.mora_diaria) if c.mora_diaria else None,
+            mora_hoy=_soles(c.mora_hoy),
+            dias_atraso=c.dias_atraso,
+            total=_soles(c.total),
         )
 
 
@@ -112,6 +124,9 @@ class ResumenEntidadSalida(BaseModel):
     vencido: str
     cuotas: int
     cuotas_pagadas: int
+    mora: str = "0.00"
+    mora_pendiente: str = "0.00"
+    mora_hoy: str = "0.00"
 
     @classmethod
     def desde(cls, r: ResumenEntidad) -> "ResumenEntidadSalida":
@@ -126,6 +141,9 @@ class ResumenEntidadSalida(BaseModel):
             vencido=_soles(r.vencido),
             cuotas=r.cuotas,
             cuotas_pagadas=r.cuotas_pagadas,
+            mora=_soles(r.mora),
+            mora_pendiente=_soles(r.mora_pendiente),
+            mora_hoy=_soles(r.mora_hoy),
         )
 
 

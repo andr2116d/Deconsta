@@ -174,6 +174,71 @@ def test_sin_la_mora_el_pago_vale_y_la_mora_queda_pendiente_hasta_completarla(
     assert gerente.get(f"/api/v1/reportes/mensual/{mes}/pdf").status_code == 200
 
 
+def test_el_reporte_detalla_la_mora_de_cada_cuota_y_de_cada_entidad(
+    cliente: TestClient, equipo: Equipo
+) -> None:
+    asistente = sesion(cliente, equipo.asistente)
+    # Las tres vencieron el mismo día: hoy van 4 días de atraso.
+    sin_pagar = vencida(asistente, 4)
+    pagada = vencida(asistente, 4, concepto="Agua de la oficina")
+    sin_tasa = vencida(asistente, 4, mora=None, concepto="Teléfono fijo")
+    voucher(asistente, importe=Decimal("100.00"), codigo_pago=None)
+    leido = comprobante(asistente, pagada["id"], 411)
+    assert pagar(asistente, pagada["id"], leido["id"]).status_code == 201
+
+    gerente = sesion(cliente, equipo.gerente)
+    mes = (hoy() - timedelta(days=4)).strftime("%Y-%m")
+    reporte = gerente.get(f"/api/v1/reportes/mensual/{mes}").json()
+    cuotas = {c["deuda_id"]: c for c in reporte["cuotas"]}
+
+    campos = (
+        "importe",
+        "mora_diaria",
+        "mora_hoy",
+        "mora",
+        "mora_pendiente",
+        "dias_atraso",
+        "total",
+    )
+    assert [cuotas[d["id"]][k] for k in campos for d in [sin_pagar]] == [
+        "100.00",
+        "1.00",
+        "4.00",
+        "0.00",
+        "0.00",
+        4,
+        "104.00",
+    ]
+    # Pagada el mismo día sin la mora: quedan pendientes los 4 días.
+    assert [cuotas[pagada["id"]][k] for k in campos] == [
+        "100.00",
+        "1.00",
+        "0.00",
+        "0.00",
+        "4.00",
+        4,
+        "100.00",
+    ]
+    assert [cuotas[sin_tasa["id"]][k] for k in campos] == [
+        "100.00",
+        None,
+        "0.00",
+        "0.00",
+        "0.00",
+        4,
+        "100.00",
+    ]
+    resumen = reporte["resumen"]
+    assert (resumen["mora"], resumen["mora_pendiente"], resumen["mora_hoy"]) == (
+        "0.00",
+        "4.00",
+        "4.00",
+    )
+    assert sum(Decimal(e["mora_hoy"]) for e in reporte["entidades"]) == Decimal("4.00")
+    assert sum(Decimal(e["mora_pendiente"]) for e in reporte["entidades"]) == Decimal("4.00")
+    assert gerente.get(f"/api/v1/reportes/mensual/{mes}/pdf").status_code == 200
+
+
 def test_el_proveedor_propone_su_mora_y_el_boton_paga_la_cuota_con_la_de_hoy(
     cliente: TestClient, equipo: Equipo
 ) -> None:

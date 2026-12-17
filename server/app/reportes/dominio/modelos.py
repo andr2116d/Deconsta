@@ -11,6 +11,7 @@ Es el único lugar donde se ven las cuotas ya pagadas: «Por pagar», el calenda
 muestran solo lo que falta pagar.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -19,6 +20,7 @@ from typing import TypedDict
 from uuid import UUID
 
 from app.documentos.dominio.entidad import Entidad
+from app.reglas.dominio.importes import formatear_soles
 
 # Meses de la serie del gráfico: el año que termina en el mes en curso.
 MESES_SERIE = 12
@@ -53,6 +55,16 @@ class CuotaReporte:
     # mora diaria.
     mora: Decimal = Decimal("0")
     mora_pendiente: Decimal = Decimal("0")
+    # La tasa de mora diaria de la deuda (porcentaje del importe por día); sin ella, no cobra mora.
+    mora_diaria: Decimal | None = None
+    # Sin pagar y vencida: la mora que corre hoy. Días de atraso: hasta el pago, o hasta hoy.
+    mora_hoy: Decimal = Decimal("0")
+    dias_atraso: int = 0
+
+    @property
+    def total(self) -> Decimal:
+        """Pagada: lo que se pagó, la cuota con su mora. Sin pagar: lo que se debe hoy."""
+        return self.importe + (self.mora if self.estado.pagada else self.mora_hoy)
 
 
 @dataclass(frozen=True)
@@ -67,19 +79,15 @@ class ResumenMes:
     vencido: Decimal = Decimal("0")
     cuotas: int = 0
     cuotas_pagadas: int = 0
-    # Lo pagado de más por pagar tarde y lo que falta de esa mora: plata perdida por el atraso.
+    # Lo pagado de más por pagar tarde, lo que falta de esa mora y la que corre hoy en lo vencido
+    # sin pagar: plata perdida por el atraso.
     mora: Decimal = Decimal("0")
     mora_pendiente: Decimal = Decimal("0")
+    mora_hoy: Decimal = Decimal("0")
 
     @classmethod
     def de(cls, mes: date, cuotas: list[CuotaReporte]) -> "ResumenMes":
-        cero = Decimal("0")
-        return cls(
-            mes,
-            **_cifras(cuotas),
-            mora=sum((c.mora for c in cuotas), cero),
-            mora_pendiente=sum((c.mora_pendiente for c in cuotas), cero),
-        )
+        return cls(mes, **_cifras(cuotas))
 
 
 class _Cifras(TypedDict):
@@ -89,6 +97,9 @@ class _Cifras(TypedDict):
     vencido: Decimal
     cuotas: int
     cuotas_pagadas: int
+    mora: Decimal
+    mora_pendiente: Decimal
+    mora_hoy: Decimal
 
 
 def _cifras(cuotas: list[CuotaReporte]) -> _Cifras:
@@ -104,6 +115,9 @@ def _cifras(cuotas: list[CuotaReporte]) -> _Cifras:
         ),
         "cuotas": len(cuotas),
         "cuotas_pagadas": len(pagadas),
+        "mora": sum((c.mora for c in pagadas), cero),
+        "mora_pendiente": sum((c.mora_pendiente for c in pagadas), cero),
+        "mora_hoy": sum((c.mora_hoy for c in sin_pagar), cero),
     }
 
 
@@ -118,6 +132,9 @@ class ResumenEntidad:
     vencido: Decimal = Decimal("0")
     cuotas: int = 0
     cuotas_pagadas: int = 0
+    mora: Decimal = Decimal("0")
+    mora_pendiente: Decimal = Decimal("0")
+    mora_hoy: Decimal = Decimal("0")
 
 
 def por_entidad(cuotas: list[CuotaReporte]) -> list[ResumenEntidad]:
@@ -154,3 +171,24 @@ class ReporteMes:
     @property
     def entidades(self) -> list[ResumenEntidad]:
         return por_entidad(self.cuotas)
+
+
+def frase_mora(r: ResumenMes, resaltar: Callable[[str], str] = lambda texto: texto) -> str:
+    """La mora del mes en una frase, para el PDF y el correo: la que se pagó por pagar tarde, la
+    que quedó pendiente y la que ya corre en lo vencido sin pagar. Vacía si no hay mora."""
+    partes = []
+    if r.mora:
+        partes.append(f"se pagaron {resaltar(formatear_soles(r.mora))} de mora por pagar tarde")
+    if r.mora_pendiente:
+        partes.append(
+            f"quedaron {resaltar(formatear_soles(r.mora_pendiente))} de mora pendiente de cuotas"
+            " pagadas tarde"
+        )
+    if r.mora_hoy:
+        partes.append(
+            f"en lo vencido sin pagar ya corren {resaltar(formatear_soles(r.mora_hoy))} de mora"
+        )
+    if not partes:
+        return ""
+    frase = ", ".join(partes[:-1]) + (" y " if len(partes) > 1 else "") + partes[-1]
+    return f" {frase[0].upper()}{frase[1:]}."

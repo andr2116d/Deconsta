@@ -3,19 +3,22 @@ import { computed, onMounted, ref } from 'vue'
 
 import { formatearSoles } from '@/features/reglas/importes'
 
-import { claveEntidad, nombreEntidad, pendiente } from '../formato'
+import { claveEntidad, moras, nombreEntidad, pendiente, totalConMora } from '../formato'
 import type { ResumenEntidad } from '../types'
 
 /**
- * A quién se le paga en un mes: una barra por entidad, del total que hay que pagarle, con lo
- * pagado, lo que aún está a tiempo y lo vencido en los mismos colores que las barras de cada mes.
- * Al tocar una barra se elige su entidad; al tocarla otra vez, se suelta.
+ * A quién se le paga en un mes: una barra por entidad, de lo que hay que pagarle con su mora: lo
+ * pagado, la mora pagada, lo que aún está a tiempo, lo vencido y la mora por pagar (la que quedó
+ * pendiente y la que corre hoy). Al tocar una barra se elige su entidad; al tocarla otra vez, se
+ * suelta.
  */
 const props = defineProps<{ entidades: ResumenEntidad[]; elegida: string | null }>()
 const emit = defineEmits<{ elegir: [clave: string | null] }>()
 
-const mayor = computed(() => Math.max(0, ...props.entidades.map((e) => Number(e.total))))
-const ancho = (e: ResumenEntidad) => (mayor.value ? (Number(e.total) / mayor.value) * 100 : 0)
+const mayor = computed(() => Math.max(0, ...props.entidades.map(totalConMora)))
+const ancho = (e: ResumenEntidad) => (mayor.value ? (totalConMora(e) / mayor.value) * 100 : 0)
+const moraPorPagar = (e: ResumenEntidad) => moras(e).pendiente + moras(e).hoy
+const hayMora = computed(() => props.entidades.some((e) => totalConMora(e) > Number(e.total)))
 
 const visible = ref(false)
 onMounted(() => requestAnimationFrame(() => (visible.value = true)))
@@ -29,7 +32,10 @@ const descripcion = (e: ResumenEntidad) =>
   `${nombreEntidad(e)}: ${formatearSoles(e.total)} en ${e.cuotas} ` +
   `${e.cuotas === 1 ? 'cuota' : 'cuotas'}, ${formatearSoles(e.pagado)} pagado y ` +
   `${formatearSoles(e.por_pagar)} por pagar` +
-  (Number(e.vencido) ? `, de los que ${formatearSoles(e.vencido)} están vencidos.` : '.')
+  (Number(e.vencido) ? `, de los que ${formatearSoles(e.vencido)} están vencidos` : '') +
+  (moras(e).pagada ? `; mora pagada ${formatearSoles(moras(e).pagada)}` : '') +
+  (moraPorPagar(e) ? `; mora por pagar ${formatearSoles(moraPorPagar(e))}` : '') +
+  '.'
 </script>
 
 <template>
@@ -62,9 +68,20 @@ const descripcion = (e: ResumenEntidad) =>
                 Proveedor
               </span>
             </span>
-            <strong class="shrink-0 text-[13px] font-extrabold tabular-nums">
-              {{ formatearSoles(e.total) }}
-            </strong>
+            <span class="shrink-0 text-right">
+              <strong class="block text-[13px] font-extrabold tabular-nums">
+                {{ formatearSoles(totalConMora(e)) }}
+              </strong>
+              <small
+                v-if="totalConMora(e) > Number(e.total)"
+                class="block text-[11px] text-secundario tabular-nums"
+              >
+                {{ formatearSoles(e.total) }} +
+                <span class="font-bold text-aviso">
+                  {{ formatearSoles(totalConMora(e) - Number(e.total)) }} de mora
+                </span>
+              </small>
+            </span>
           </span>
 
           <span
@@ -76,8 +93,10 @@ const descripcion = (e: ResumenEntidad) =>
               :style="{ width: visible ? `${ancho(e)}%` : '0%' }"
             >
               <span class="block h-full bg-exito" :style="{ flexGrow: Number(e.pagado) }" />
+              <span class="block h-full bg-exito/50" :style="{ flexGrow: moras(e).pagada }" />
               <span class="block h-full bg-acento/40" :style="{ flexGrow: pendiente(e) }" />
               <span class="block h-full bg-error" :style="{ flexGrow: Number(e.vencido) }" />
+              <span class="block h-full bg-aviso" :style="{ flexGrow: moraPorPagar(e) }" />
             </span>
           </span>
 
@@ -87,12 +106,22 @@ const descripcion = (e: ResumenEntidad) =>
           >
             <span>
               <strong class="text-exito">{{ formatearSoles(e.pagado) }}</strong> pagado
+              <template v-if="moras(e).pagada">
+                (+ {{ formatearSoles(moras(e).pagada) }} de mora)
+              </template>
             </span>
             <span v-if="Number(e.por_pagar)">
               {{ formatearSoles(e.por_pagar) }} por pagar
               <template v-if="Number(e.vencido)">
                 (<strong class="text-error">{{ formatearSoles(e.vencido) }} vencido</strong>)
               </template>
+            </span>
+            <span v-if="moras(e).hoy">
+              <strong class="text-aviso">{{ formatearSoles(moras(e).hoy) }}</strong> de mora a hoy
+            </span>
+            <span v-if="moras(e).pendiente">
+              <strong class="text-aviso">{{ formatearSoles(moras(e).pendiente) }}</strong> de mora
+              pendiente
             </span>
             <span>{{ e.cuotas }} {{ e.cuotas === 1 ? 'cuota' : 'cuotas' }}</span>
             <span v-if="e.ruc">RUC {{ e.ruc }}</span>
@@ -108,6 +137,14 @@ const descripcion = (e: ResumenEntidad) =>
       <li class="flex items-center gap-1.5">
         <i class="size-2.5 rounded-[3px] bg-error" />Vencido
       </li>
+      <template v-if="hayMora">
+        <li class="flex items-center gap-1.5">
+          <i class="size-2.5 rounded-[3px] bg-exito/50" />Mora pagada
+        </li>
+        <li class="flex items-center gap-1.5">
+          <i class="size-2.5 rounded-[3px] bg-aviso" />Mora por pagar (a hoy o pendiente)
+        </li>
+      </template>
       <li v-if="entidades.some((e) => e.proveedor)" class="flex items-center gap-1.5">
         <span class="rounded-full bg-exito-fondo px-2 py-0.5 text-[10px] font-bold text-exito">
           Proveedor

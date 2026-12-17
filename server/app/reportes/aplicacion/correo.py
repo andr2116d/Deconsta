@@ -15,7 +15,7 @@ from app.acceso.dominio.puertos import LimitadorSolicitudes, Limite
 from app.correo.modelos import Adjunto, Correo, CorreoNoConfigurado, EnviadorCorreo, FalloAlEnviar
 from app.reportes.aplicacion.reportes import ConsultarReporteMes
 from app.reportes.dominio.errores import CorreoNoDisponible, DestinatariosInvalidos
-from app.reportes.dominio.modelos import EstadoCuotaReporte, ReporteMes
+from app.reportes.dominio.modelos import EstadoCuotaReporte, ReporteMes, frase_mora
 from app.reportes.dominio.puertos import UnidadReportes
 
 MAXIMO_DESTINATARIOS = 5
@@ -58,7 +58,7 @@ def frase(reporte: ReporteMes) -> str:
     if reporte.atrasadas:
         atrasado = sum((c.importe for c in reporte.atrasadas), Decimal("0"))
         texto += f" Además siguen sin pagarse {soles(atrasado)} de meses anteriores."
-    return texto
+    return texto + frase_mora(r)
 
 
 def _html(titulo: str, resumen: str, nota: str | None, quien: str) -> str:
