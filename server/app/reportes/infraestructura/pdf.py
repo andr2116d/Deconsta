@@ -26,7 +26,12 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-from app.reportes.dominio.modelos import CuotaReporte, EstadoCuotaReporte, ReporteMes
+from app.reportes.dominio.modelos import (
+    CuotaReporte,
+    EstadoCuotaReporte,
+    ReporteMes,
+    frase_mora,
+)
 
 FUENTES = Path(__file__).parent / "fuentes"
 NORMAL, SEMI, FUERTE = "Manrope", "Manrope-SemiBold", "Manrope-ExtraBold"
@@ -128,6 +133,42 @@ def situacion(cuota: CuotaReporte, hoy: date) -> str:
 
 def _suma(cuotas: list[CuotaReporte]) -> Decimal:
     return sum((c.importe for c in cuotas), Decimal("0"))
+
+
+def _suma_con_mora(cuotas: list[CuotaReporte]) -> Decimal:
+    """Lo pagado con su mora, o lo que se debe hoy con la mora que corre."""
+    return sum((c.total for c in cuotas), Decimal("0"))
+
+
+def _tasa(tasa: Decimal) -> str:
+    return f"{tasa.normalize():f} %"
+
+
+def _chico(texto: str, color: Color = SECUNDARIO) -> str:
+    return f"<br/><font size=7 color='{color.hexval()}'>{texto}</font>"
+
+
+def _mora_por_pagar(c: CuotaReporte) -> str:
+    """La mora de una cuota sin pagar: la que corre hoy, con sus días y su tasa."""
+    if not c.mora_diaria:
+        return "No cobra" + (_chico(f"{c.dias_atraso} días tarde") if c.dias_atraso else "")
+    if not c.mora_hoy:
+        return "—" + _chico(f"{_tasa(c.mora_diaria)} diario")
+    return soles(c.mora_hoy) + _chico(f"{c.dias_atraso} días × {_tasa(c.mora_diaria)}")
+
+
+def _mora_pagada(c: CuotaReporte) -> str:
+    """La mora que se pagó con la cuota y la que quedó pendiente."""
+    if c.mora:
+        texto = soles(c.mora)
+        if c.mora_pendiente:
+            texto += _chico(f"+ {soles(c.mora_pendiente)} pendiente", ERROR)
+        return texto
+    if c.mora_pendiente:
+        return f"<font color='{ERROR.hexval()}'>{soles(c.mora_pendiente)}</font>" + _chico(
+            "pendiente", ERROR
+        )
+    return "Sin mora" if c.dias_atraso and c.mora_diaria else "—"
 
 
 def _porcentaje(parte: Decimal, total: Decimal) -> int:
@@ -292,9 +333,15 @@ def _cabecera(*titulos: str, derecha: tuple[int, ...] = ()) -> list[Paragraph]:
 
 
 def _por_pagar(cuotas: list[CuotaReporte], hoy: date) -> Table:
-    """Lo que falta pagar: cuándo vencía o vence, qué es, cuánto y en qué situación está."""
+    """Lo que falta pagar: cuándo vencía o vence, qué es, en qué situación está, la cuota sin
+    mora, la mora que corre hoy y lo que se debe hoy."""
     derecha = _estilo("importe", fontName=FUERTE, alignment=TA_RIGHT)
-    filas: list[list[Any]] = [_cabecera("Vence", "Concepto", "Situación", "Importe", derecha=(3,))]
+    cifra = _estilo("cifra", alignment=TA_RIGHT)
+    filas: list[list[Any]] = [
+        _cabecera(
+            "Vence", "Concepto", "Situación", "Original", "Mora", "Total hoy", derecha=(3, 4, 5)
+        )
+    ]
     for c in cuotas:
         vencida = c.vence_el < hoy
         filas.append(
@@ -305,17 +352,29 @@ def _por_pagar(cuotas: list[CuotaReporte], hoy: date) -> Table:
                     situacion(c, hoy),
                     _estilo("situacion", fontName=SEMI, textColor=ERROR if vencida else TINTA),
                 ),
-                Paragraph(soles(c.importe), derecha),
+                Paragraph(soles(c.importe), cifra),
+                Paragraph(_mora_por_pagar(c), cifra),
+                Paragraph(soles(c.total), derecha),
             ]
         )
-    return _tabla(filas, [62, ANCHO_UTIL - 62 - 110 - 80, 110, 80])
+    return _tabla(filas, [60, ANCHO_UTIL - 60 - 80 - 60 - 74 - 64, 80, 60, 74, 64])
 
 
 def _pagadas(reporte: ReporteMes) -> Table:
     """Lo que se pagó: cuándo y quién, y si el gerente ya lo verificó."""
     derecha = _estilo("importe", fontName=FUERTE, alignment=TA_RIGHT)
+    cifra = _estilo("cifra", alignment=TA_RIGHT)
     filas: list[list[Any]] = [
-        _cabecera("Vence", "Concepto", "Pagado el", "Estado", "Importe", derecha=(4,))
+        _cabecera(
+            "Vence",
+            "Concepto",
+            "Pagado el",
+            "Estado",
+            "Original",
+            "Mora",
+            "Pagado",
+            derecha=(4, 5, 6),
+        )
     ]
     for c in reporte.cuotas:
         if not c.estado.pagada:
@@ -324,16 +383,20 @@ def _pagadas(reporte: ReporteMes) -> Table:
         pago = fecha_corta(c.pagado_el) if c.pagado_el else "—"
         if quien:
             pago += f"<br/><font size=7 color='{SECUNDARIO.hexval()}'>por {_escapar(quien)}</font>"
+        if c.dias_atraso:
+            pago += _chico(f"{c.dias_atraso} {'día' if c.dias_atraso == 1 else 'días'} tarde")
         filas.append(
             [
                 Paragraph(fecha_corta(c.vence_el), _estilo("vence")),
                 _concepto(c),
                 Paragraph(pago, _estilo("pago")),
                 Pastilla(c.estado),
-                Paragraph(soles(c.importe), derecha),
+                Paragraph(soles(c.importe), cifra),
+                Paragraph(_mora_pagada(c), cifra),
+                Paragraph(soles(c.total), derecha),
             ]
         )
-    return _tabla(filas, [62, ANCHO_UTIL - 62 - 96 - 74 - 80, 96, 74, 80])
+    return _tabla(filas, [60, ANCHO_UTIL - 60 - 72 - 60 - 56 - 64 - 62, 72, 60, 56, 64, 62])
 
 
 class BarraCategoria(Flowable):
@@ -357,26 +420,40 @@ class BarraCategoria(Flowable):
             lienzo.roundRect(0, 0, max(pagado, 3), 8, 3, stroke=0, fill=1)
 
 
-def _desglose(columna: str, grupos: list[tuple[str, Decimal, Decimal]]) -> Table:
-    """Una fila por grupo (nombre, total y pagado), ya en orden, con su barra de avance."""
+def _desglose(
+    columna: str,
+    grupos: list[tuple[str, Decimal, Decimal]],
+    moras: list[tuple[Decimal, Decimal]] | None = None,
+) -> Table:
+    """Una fila por grupo (nombre, total y pagado), ya en orden, con su barra de avance. Con
+    `moras` (pagada y por pagar de cada grupo), una columna más con la mora."""
     mayor = max((total for _, total, _ in grupos), default=Decimal("0"))
     ancho_nombre = 150
-    ancho_barra = ANCHO_UTIL - ancho_nombre - 60 - 80
+    ancho_mora = 70 if moras else 0
+    ancho_barra = ANCHO_UTIL - ancho_nombre - 60 - ancho_mora - 80
     derecha = _estilo("importe", fontName=FUERTE, alignment=TA_RIGHT)
-    filas: list[list[Any]] = [_cabecera(columna, "Avance", "Pagado", "Total", derecha=(2, 3))]
-    for nombre, total, pagado in grupos:
-        filas.append(
-            [
-                Paragraph(_escapar(nombre), _estilo("grupo", fontName=SEMI)),
-                BarraCategoria(total, pagado, mayor, ancho_barra - 8),
-                Paragraph(
-                    f"{_porcentaje(pagado, total)}%",
-                    _estilo("pct", alignment=TA_RIGHT, textColor=SECUNDARIO),
-                ),
-                Paragraph(soles(total), derecha),
-            ]
-        )
-    return _tabla(filas, [ancho_nombre, ancho_barra, 60, 80])
+    cifra = _estilo("cifra", alignment=TA_RIGHT)
+    titulos = [columna, "Avance", "Pagado", *(["Mora"] if moras else []), "Total sin mora"]
+    filas: list[list[Any]] = [_cabecera(*titulos, derecha=tuple(range(2, len(titulos))))]
+    for i, (nombre, total, pagado) in enumerate(grupos):
+        fila: list[Any] = [
+            Paragraph(_escapar(nombre), _estilo("grupo", fontName=SEMI)),
+            BarraCategoria(total, pagado, mayor, ancho_barra - 8),
+            Paragraph(
+                f"{_porcentaje(pagado, total)}%",
+                _estilo("pct", alignment=TA_RIGHT, textColor=SECUNDARIO),
+            ),
+        ]
+        if moras:
+            pagada, por_pagar = moras[i]
+            texto = soles(pagada + por_pagar) if pagada or por_pagar else "—"
+            if por_pagar:
+                texto += _chico(f"{soles(por_pagar)} por pagar", ERROR)
+            fila.append(Paragraph(texto, cifra))
+        fila.append(Paragraph(soles(total), derecha))
+        filas.append(fila)
+    anchos = [ancho_nombre, ancho_barra, 60, *([ancho_mora] if moras else []), 80]
+    return _tabla(filas, anchos)
 
 
 def _categorias(reporte: ReporteMes) -> Table:
@@ -400,6 +477,7 @@ def _entidades(reporte: ReporteMes) -> Table:
             (e.entidad.nombre if e.entidad else "Otras entidades", e.total, e.pagado)
             for e in reporte.entidades
         ],
+        [(e.mora, e.mora_pendiente + e.mora_hoy) for e in reporte.entidades],
     )
 
 
@@ -443,11 +521,7 @@ def _frase(reporte: ReporteMes) -> Paragraph:
             f" Además siguen sin pagarse {fuerte(soles(_suma(reporte.atrasadas)))} de meses"
             " anteriores."
         )
-    if r.mora:
-        texto += f" Por pagar tarde se pagaron {fuerte(soles(r.mora))} de mora"
-        texto += f" y faltan {fuerte(soles(r.mora_pendiente))}." if r.mora_pendiente else "."
-    elif r.mora_pendiente:
-        texto += f" Falta pagar {fuerte(soles(r.mora_pendiente))} de mora por pagar tarde."
+    texto += frase_mora(r, fuerte)
     return Paragraph(texto, _estilo("frase", fontSize=13, leading=19))
 
 
@@ -560,14 +634,14 @@ def pdf_del_reporte(reporte: ReporteMes, generado: datetime, zona: ZoneInfo) -> 
     if falta:
         historia += [
             Spacer(1, 18),
-            _encabezado_seccion("Qué falta pagar", _suma(falta)),
+            _encabezado_seccion("Qué falta pagar hoy", _suma_con_mora(falta)),
             _por_pagar(falta, hoy),
         ]
     if reporte.atrasadas:
         historia += [
             Spacer(1, 18),
             _encabezado_seccion(
-                "Sigue sin pagarse de meses anteriores", _suma(reporte.atrasadas), ERROR
+                "Sigue sin pagarse de meses anteriores", _suma_con_mora(reporte.atrasadas), ERROR
             ),
             _por_pagar(reporte.atrasadas, hoy),
         ]
@@ -575,7 +649,7 @@ def pdf_del_reporte(reporte: ReporteMes, generado: datetime, zona: ZoneInfo) -> 
     if pagadas:
         historia += [
             Spacer(1, 18),
-            _encabezado_seccion("Qué se pagó", _suma(pagadas), VERDE),
+            _encabezado_seccion("Qué se pagó", _suma_con_mora(pagadas), VERDE),
             _pagadas(reporte),
         ]
     # Cada desglose solo dice algo cuando hay más de un grupo, o una entidad conocida.
@@ -597,7 +671,9 @@ def pdf_del_reporte(reporte: ReporteMes, generado: datetime, zona: ZoneInfo) -> 
         Paragraph(
             "Cada cuota cuenta en el mes en que vence. «Pagada»: su pago está confirmado."
             " «Por verificar»: su pago espera la verificación del gerente. «Vencida»: falta"
-            " pagarla y su fecha ya pasó. Importes en soles; no incluyen moras ni comisiones.",
+            " pagarla y su fecha ya pasó. «Original»: la cuota sin mora. «Mora»: la que se pagó"
+            " con la cuota y la que quedó pendiente o, sin pagar, la que corre hoy. «Total hoy» y"
+            " «Pagado» la incluyen. Importes en soles, sin comisiones.",
             nota,
         ),
     ]

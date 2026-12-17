@@ -2,6 +2,7 @@
 documento, para saber quién cobra cada deuda, y el nombre del proveedor con el mismo RUC: el
 titular y el código de pago no forman parte del reporte."""
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from types import TracebackType
@@ -11,6 +12,7 @@ from uuid import UUID
 from sqlalchemy import Connection, Engine, text
 
 from app.acceso.infraestructura.cifrado import CifradorDatos
+from app.deudas.dominio.mora import mora_al
 from app.deudas.infraestructura.persistencia import PAGO_VIGENTE
 from app.documentos.infraestructura.entidades import entidades_de
 from app.documentos.infraestructura.persistencia import RepositorioCuentasSql
@@ -23,6 +25,15 @@ def _estado(pago: str | None, vence_el: date, hoy: date) -> EstadoCuotaReporte:
     if pago == "por_verificar":
         return EstadoCuotaReporte.POR_VERIFICAR
     return EstadoCuotaReporte.VENCIDA if vence_el < hoy else EstadoCuotaReporte.PENDIENTE
+
+
+def _con_mora(cuota: CuotaReporte, hoy: date) -> CuotaReporte:
+    """Los días de atraso (hasta el pago, o hasta hoy) y, sin pagar, la mora que corre hoy."""
+    if cuota.estado.pagada:
+        dias = (cuota.pagado_el - cuota.vence_el).days if cuota.pagado_el else 0
+        return replace(cuota, dias_atraso=max(0, dias))
+    mora = mora_al(cuota.importe, cuota.mora_diaria, cuota.vence_el, hoy)
+    return replace(cuota, mora_hoy=mora.importe, dias_atraso=max(0, (hoy - cuota.vence_el).days))
 
 
 class RepositorioReportesSql:
@@ -49,7 +60,7 @@ class RepositorioReportesSql:
                 "SELECT c.deuda_id, d.concepto, cat.nombre AS categoria, c.numero AS cuota,"
                 " (SELECT count(*) FROM cuota_deuda t WHERE t.deuda_id = d.id) AS cuotas,"
                 " c.importe, c.vence_el, p.estado AS pago, p.pagado_el, p.registrado_por,"
-                " p.mora, p.mora_pendiente,"
+                " p.mora, p.mora_pendiente, d.mora_diaria,"
                 " doc.id AS documento_id, doc.analisis_cifrado, d.proveedor_id"
                 " FROM cuota_deuda c JOIN deuda d ON d.id = c.deuda_id"
                 " LEFT JOIN documento_deuda doc ON doc.id = d.documento_id"
@@ -67,20 +78,24 @@ class RepositorioReportesSql:
         ).all()
         entidades = entidades_de(self._conexion, self._cifrador, gerente_id, filas)
         return [
-            CuotaReporte(
-                deuda_id=f.deuda_id,
-                concepto=f.concepto,
-                categoria=f.categoria,
-                cuota=f.cuota,
-                cuotas=f.cuotas,
-                importe=f.importe,
-                vence_el=f.vence_el,
-                estado=_estado(f.pago, f.vence_el, hoy),
-                pagado_el=f.pagado_el,
-                pagado_por=f.registrado_por,
-                entidad=entidades.get(f.deuda_id),
-                mora=f.mora or Decimal("0"),
-                mora_pendiente=f.mora_pendiente or Decimal("0"),
+            _con_mora(
+                CuotaReporte(
+                    deuda_id=f.deuda_id,
+                    concepto=f.concepto,
+                    categoria=f.categoria,
+                    cuota=f.cuota,
+                    cuotas=f.cuotas,
+                    importe=f.importe,
+                    vence_el=f.vence_el,
+                    estado=_estado(f.pago, f.vence_el, hoy),
+                    pagado_el=f.pagado_el,
+                    pagado_por=f.registrado_por,
+                    entidad=entidades.get(f.deuda_id),
+                    mora=f.mora or Decimal("0"),
+                    mora_pendiente=f.mora_pendiente or Decimal("0"),
+                    mora_diaria=f.mora_diaria,
+                ),
+                hoy,
             )
             for f in filas
         ]
