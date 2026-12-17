@@ -13,7 +13,6 @@ import BaseIcono from '@/shared/components/BaseIcono.vue'
 import { paraHoy } from '../cuotas'
 import type { CuotaPanel, Jornada } from '../types'
 import ListaDeudas from './ListaDeudas.vue'
-import MorasPendientes from './MorasPendientes.vue'
 
 /**
  * La jornada de la asistente: la lista de lo que falta pagar, primero lo que toca hoy (lo que el
@@ -68,12 +67,6 @@ function nota(c: CuotaPanel) {
 <template>
   <div class="flex flex-col gap-6">
     <BaseAviso v-if="aviso" :tono="aviso.tono" role="status">{{ aviso.texto }}</BaseAviso>
-
-    <MorasPendientes
-      :moras="jornada.moras_pendientes ?? []"
-      @completada="emit('actualizar')"
-      @sesion-terminada="emit('sesion-terminada')"
-    />
 
     <ListaDeudas
       titulo="Lo que falta pagar"
