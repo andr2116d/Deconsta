@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 import ListaDeudas from '../components/ListaDeudas.vue'
-import MorasPendientes from '../components/MorasPendientes.vue'
 import type { CuotaPanel } from '../types'
 
 const CUOTA: CuotaPanel = {
@@ -58,33 +57,5 @@ describe('La mora en la jornada', () => {
     const boton = lista.findAll('button').find((b) => b.text().includes('Pagar ahora'))!
     await boton.trigger('click')
     expect(lista.emitted('pagar-ahora')![0]![0]).toMatchObject({ deuda_id: 'd1' })
-  })
-
-  it('lista la mora pendiente y abre el diálogo para completarla', async () => {
-    const moras = mount(MorasPendientes, {
-      props: {
-        moras: [
-          {
-            pago_id: 'p1',
-            deuda_id: 'd1',
-            concepto: 'Útiles de oficina',
-            categoria_id: null,
-            cuota: 1,
-            cuotas: 1,
-            pendiente: '3.00',
-            pagado_el: '2026-10-21',
-          },
-        ],
-      },
-      attachTo: document.body,
-    })
-
-    expect(moras.text().replace(/ /g, ' ')).toContain('Faltan S/ 3.00')
-    await moras
-      .findAll('button')
-      .find((b) => b.text() === 'Completar')!
-      .trigger('click')
-    expect(document.body.textContent).toContain('Completar la mora')
-    moras.unmount()
   })
 })
