@@ -9,6 +9,10 @@ export interface Cifras {
   vencido: string
   cuotas: number
   cuotas_pagadas: number
+  /** La mora pagada con las cuotas, la que quedó pendiente y la que corre hoy en lo vencido. */
+  mora?: string
+  mora_pendiente?: string
+  mora_hoy?: string
 }
 
 export interface ResumenMes extends Cifras {
@@ -20,9 +24,6 @@ export interface ResumenMes extends Cifras {
   vencido: string
   cuotas: number
   cuotas_pagadas: number
-  /** Lo pagado de mora por pagar tarde y lo que falta de ella. */
-  mora?: string
-  mora_pendiente?: string
 }
 
 export interface SerieMensual {
@@ -45,6 +46,17 @@ export interface CuotaReporte {
   pagado_por: string | null
   /** La `clave` de su entidad; nula: «Otras». */
   entidad: string | null
+  /** Pagada: la mora que se pagó con la cuota y la que quedó pendiente. */
+  mora: string
+  mora_pendiente: string
+  /** La tasa diaria de la deuda; sin ella, no cobra mora. */
+  mora_diaria: string | null
+  /** Sin pagar: la mora que corre hoy. */
+  mora_hoy: string
+  /** Hasta el pago, o hasta hoy si no se pagó. */
+  dias_atraso: number
+  /** Pagada: lo pagado con su mora. Sin pagar: lo que se debe hoy. */
+  total: string
 }
 
 /**
