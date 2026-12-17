@@ -184,7 +184,7 @@ def test_el_pdf_dice_a_quien_se_paga() -> None:
     _, leido = texto(pdf_del_reporte(reporte(cuotas), datetime.now(UTC), ZoneInfo("America/Lima")))
     plano = " ".join(leido.replace("\xa0", " ").split())
     assert "A quién se paga" in plano
-    assert "Hidrandina 100% S/ 182.40" in plano and "Otras entidades" in plano
+    assert "Hidrandina 100% — S/ 182.40" in plano and "Otras entidades" in plano
     # Sin ninguna entidad leída, la sección no dice nada y no aparece.
     _, sin = texto(pdf_del_reporte(reporte(CUOTAS), datetime.now(UTC), ZoneInfo("America/Lima")))
     assert "A quién se paga" not in sin
