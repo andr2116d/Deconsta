@@ -135,9 +135,10 @@ async function cambiarModo() {
       <ul class="mt-1 list-disc pl-5 text-[12px]">
         <li>Las transferencias a un proveedor no comprueban a nombre de quién está la cuenta.</li>
         <li>Tu billetera, tu tarjeta y tu cuenta se guardan sin comprobar que sean tuyas.</li>
+        <li>Se aceptan boletas de prueba: solo se revisan el monto y la fecha.</li>
         <li>
-          Se aceptan boletas y vouchers de prueba: solo se revisan el monto y la fecha; lo demás
-          queda como aviso.
+          De los vouchers solo se revisa el monto, contra la cuota y su mora de hoy. El mismo
+          voucher puede subirse más de una vez y los vouchers se suman.
         </li>
       </ul>
       <p class="mt-2 text-[12px] font-bold">
